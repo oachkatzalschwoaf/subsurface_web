@@ -33,7 +33,10 @@ Dev-server proxy settings: `TOPSIDE_PROXY_HOSTS` (extra https git hosts, default
 github.com,gitlab.com,codeberg.org), `TOPSIDE_PROXY_HTTP_HOSTS` (tests only: local plain-http git
 servers such as `127.0.0.1:51234`). App name: `VITE_APP_NAME` in `apps/web/.env` / `.env.local`.
 
-`apps/web/dist/` is tracked in git (deployed by FTP); rebuild after web changes.
+`apps/web/dist/` is tracked in git (deployed by FTP); rebuild after web changes and commit the
+result. CI (`.github/workflows/ci.yml`, Node 22, every push) runs `npm ci`, the tests (the
+private-data ones skip themselves), the type check and the build, and fails when `apps/web/dist/`
+differs from that fresh build.
 
 On Windows, run Vitest from a path with an upper-case drive letter (`W:\…`, not `w:\…`).
 With a lower-case one every suite fails with "Cannot read properties of undefined (reading
@@ -152,8 +155,9 @@ Authorization header to PHP and enables `AcceptPathInfo`.
 
 ## Rules
 
-- Never commit real dive data: no `.ssrf`, `.fit`, cloud-repo copies, real names, activity IDs or
-  account e-mails, also not in docs or test expectations. Fixtures are synthetic
+- No private data in the repository: no `.ssrf` or `.fit` files or copies of a real logbook, no
+  names of people (buddies, divemasters) and no account e-mails — also not in docs, screenshots or
+  test expectations. Dive sites in the README screenshots are fine. Fixtures are synthetic
   (`packages/core/test/fixtures/sample-repo.ts`, `test/helpers/fit-builder.ts`).
 - Tests read real repositories from the git object store (`test/helpers/git-tree.ts`), not the
   checkout: `core.autocrlf` would otherwise change line endings.
