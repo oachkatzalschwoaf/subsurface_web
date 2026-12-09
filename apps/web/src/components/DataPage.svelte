@@ -71,14 +71,10 @@
 
   async function fullExport() {
     await run(async () => {
-      const pictures = [];
-      for (const item of exportable) {
-        const blob = await workspace.mediaBlob(item.filename);
-        if (blob) pictures.push({ filename: item.filename, data: new Uint8Array(await blob.arrayBuffer()) });
-      }
+      const pictures = exportable.map((item) => ({ filename: item.filename, blob: () => workspace.mediaBlob(item.filename) }));
       const name = `${t.fileLogbook}-${today()}`;
-      const zip = fullExportZip(`${name}.ssrf`, workspace.exportXml(false), pictures, t.fullExportReadme(APP_NAME));
-      downloadFile(new Blob([zip as Uint8Array<ArrayBuffer>], { type: 'application/zip' }), `${name}-${t.fileWithPictures}.zip`);
+      const zip = await fullExportZip(`${name}.ssrf`, workspace.exportXml(false), pictures, t.fullExportReadme(APP_NAME));
+      downloadFile(zip, `${name}-${t.fileWithPictures}.zip`);
     });
   }
 
