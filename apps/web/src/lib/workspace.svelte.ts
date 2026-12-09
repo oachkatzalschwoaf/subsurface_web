@@ -12,6 +12,7 @@ import {
   applyEdit,
   applySiteEdit,
   applyTripEdit,
+  clashingPictureNames,
   commitMessageForChanges,
   editableCopy,
   exifDate,
@@ -26,6 +27,7 @@ import {
   mirrorFiles,
   parseRepo,
   readFile,
+  renamePictures,
   repoInfo,
   newSettings,
   parseLogbook,
@@ -517,6 +519,18 @@ class Workspace {
     await saveMediaList(media);
   }
 
+  /** Keep pictures on this device under the names a sync gave them (see clashingPictureNames). */
+  private async renameMedia(renames: ReadonlyMap<string, string>): Promise<void> {
+    for (const [from, to] of renames) {
+      const item = this.media.find((m) => m.filename === from);
+      if (!item) continue;
+      const blob = await mediaBlob(from);
+      if (blob) await storeMedia(to, blob);
+      await deleteMedia(from);
+      await this.setMedia(this.media.map((m) => (m.filename === from ? { filename: to, diveWhen: m.diveWhen, type: m.type, size: m.size, addedAt: m.addedAt } : m)));
+    }
+  }
+
   private async dropMedia(drop: (item: MediaItem) => boolean): Promise<void> {
     const gone = this.media.filter(drop);
     if (gone.length === 0) return;
@@ -700,9 +714,11 @@ class Workspace {
         skipped += result.duplicates.length;
       }
       const deleted: Dive[] = [];
+      // a picture whose name another device used meanwhile goes up under a new one
+      const renames = clashingPictureNames(logbook, synced.edits, this.media.map((m) => m.filename));
       for (const edit of synced.edits) {
         // an edit of a dive that was deleted elsewhere meanwhile is dropped
-        const dive = applyEdit(logbook, edit);
+        const dive = applyEdit(logbook, renamePictures(edit, renames));
         if (!dive) skipped++;
         else if (edit.delete) deleted.push(dive);
         else edited.push(dive);
@@ -727,6 +743,7 @@ class Workspace {
         const message = commitMessageForChanges(logbook, added, edited, agent(), { sites, trips, deleted });
         const commit = await pushLogbook(env, remote, snapshot, logbook, commitInfo(remote, message));
         await this.save(source, serializeLogbook(logbook), commit, []);
+        await this.renameMedia(renames);
         await this.forgetSynced(synced);
         await rememberSecret(credentialId(source), secret, sourceLabel(source));
         return { added, skipped, edited: changes };

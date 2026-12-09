@@ -8,6 +8,7 @@
  */
 import { toTm, pad2, pad4 } from '../subsurface/units.ts';
 import { comparePictures, type Dive, type Logbook, type Picture } from '../subsurface/model.ts';
+import type { DiveEdit } from './edits.ts';
 
 export const MEDIA_ROOT = 'Topside';
 
@@ -32,13 +33,55 @@ export function pictureFolder(logbook: Logbook, dive: Dive): string {
  * logbook or about to be added), which get a number appended: "IMG_1 (2).jpg".
  */
 export function pictureFileName(logbook: Logbook, dive: Dive, originalName: string, taken: ReadonlySet<string>): string {
-  const folder = `${MEDIA_ROOT}/${pictureFolder(logbook, dive)}/`;
-  const name = safeFileName(originalName);
+  return freeName(`${MEDIA_ROOT}/${pictureFolder(logbook, dive)}/${safeFileName(originalName)}`, taken);
+}
+
+/** `filename`, or "<stem> (2)<ext>", "(3)" … in the same folder: the first not in `taken` (lower case). */
+function freeName(filename: string, taken: ReadonlySet<string>): string {
+  const slash = filename.lastIndexOf('/');
+  const folder = filename.slice(0, slash + 1);
+  const name = filename.slice(slash + 1);
   const dot = name.lastIndexOf('.');
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
-  let candidate = folder + name;
+  let candidate = filename;
   for (let n = 2; taken.has(candidate.toLowerCase()); n++) candidate = `${folder}${stem} (${n})${ext}`;
   return candidate;
+}
+
+/** Two pictures of a dive this many seconds apart or closer are taken as the same picture. */
+const SAME_MOMENT = 2;
+
+/**
+ * New names for pictures that pending edits add, where the logbook meanwhile holds a different
+ * picture of the same name: another device added it before this one synced (iPhones call many
+ * photos "image.jpg"). Without a new name the reference would be dropped as already there, and
+ * the picture would never reach the logbook. A picture the dive already has at the same moment is
+ * the same one (added on both devices, or uploaded by an earlier sync) and keeps its name, so it
+ * stays a single picture. `taken`: further names in use, such as the pictures on this device.
+ * Returns old name → new name; apply it with renamePictures().
+ */
+export function clashingPictureNames(logbook: Logbook, edits: readonly DiveEdit[], taken: Iterable<string> = []): Map<string, string> {
+  const inLogbook = new Set(logbook.dives.flatMap((d) => d.pictures.map((p) => p.filename.toLowerCase())));
+  const used = new Set([...inLogbook, ...[...taken].map((n) => n.toLowerCase())]);
+  for (const edit of edits) for (const p of edit.addPictures ?? []) used.add(p.filename.toLowerCase());
+  const renames = new Map<string, string>();
+  for (const edit of edits) {
+    const dive = logbook.dives.find((d) => d.when === edit.when);
+    for (const p of edit.addPictures ?? []) {
+      if (!inLogbook.has(p.filename.toLowerCase())) continue;
+      if (dive?.pictures.some((q) => Math.abs(q.offset - p.offset) <= SAME_MOMENT)) continue;
+      const name = freeName(p.filename, used);
+      used.add(name.toLowerCase());
+      renames.set(p.filename, name);
+    }
+  }
+  return renames;
+}
+
+/** The edit with the pictures it adds renamed (see clashingPictureNames); the edit itself if none is. */
+export function renamePictures(edit: DiveEdit, renames: ReadonlyMap<string, string>): DiveEdit {
+  if (!edit.addPictures?.some((p) => renames.has(p.filename))) return edit;
+  return { ...edit, addPictures: edit.addPictures.map((p) => ({ ...p, filename: renames.get(p.filename) ?? p.filename })) };
 }
 
 /**

@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyEdit,
+  clashingPictureNames,
   exifDate,
   flattenTree,
   mergeEdits,
   parseLogbook,
   pictureFileName,
   pictureOffset,
+  renamePictures,
   safeFileName,
   serializeLogbook,
   serializeXml,
@@ -122,5 +124,45 @@ describe('picture references in the logbook', () => {
       addPictures: [pic('a'), pic('c')],
       removePictures: ['old', 'older'],
     });
+  });
+});
+
+describe('pictures added on two devices before syncing', () => {
+  const setup = () => {
+    const logbook = load();
+    const dive = logbook.dives.find((d) => d.when === WHEN1)!;
+    const filename = pictureFileName(logbook, dive, 'image.jpg', new Set());
+    // the other device synced its "image.jpg" first
+    applyEdit(logbook, { when: WHEN1, changes: {}, addPictures: [{ offset: 300, filename, location: null }] });
+    const mine = (offset: number): DiveEdit => ({ when: WHEN1, changes: {}, addPictures: [{ offset, filename, location: null }] });
+    const names = () => logbook.dives.find((d) => d.when === WHEN1)!.pictures.map((p) => p.filename).filter((f) => f.includes('image'));
+    return { logbook, filename, mine, names };
+  };
+
+  it('gives a different picture of the same name a new name, so both stay', () => {
+    const { logbook, filename, mine, names } = setup();
+    const renames = clashingPictureNames(logbook, [mine(900)], [filename]);
+    const renamed = filename.replace('image.jpg', 'image (2).jpg');
+    expect([...renames]).toEqual([[filename, renamed]]);
+    applyEdit(logbook, renamePictures(mine(900), renames));
+    expect(names().sort()).toEqual([renamed, filename].sort());
+  });
+
+  it('keeps one picture when both devices added the same one', () => {
+    const { logbook, mine, names } = setup();
+    const renames = clashingPictureNames(logbook, [mine(301)], []);
+    expect(renames.size).toBe(0);
+    const edit = mine(301);
+    expect(renamePictures(edit, renames)).toBe(edit);
+    applyEdit(logbook, edit);
+    expect(names()).toHaveLength(1);
+  });
+
+  it('skips names in use on this device, and leaves free names alone', () => {
+    const { logbook, filename, mine } = setup();
+    const second = filename.replace('image.jpg', 'image (2).jpg');
+    expect(clashingPictureNames(logbook, [mine(900)], [filename, second]).get(filename)).toBe(filename.replace('image.jpg', 'image (3).jpg'));
+    const free: DiveEdit = { when: WHEN1, changes: {}, addPictures: [{ offset: 900, filename: filename.replace('image.jpg', 'other.jpg'), location: null }] };
+    expect(clashingPictureNames(logbook, [free]).size).toBe(0);
   });
 });

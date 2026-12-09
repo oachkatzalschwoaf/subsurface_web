@@ -36,12 +36,14 @@ export {
 } from './app/edits.ts';
 export {
   addPicture,
+  clashingPictureNames,
   exifDate,
   MEDIA_ROOT,
   pictureFileName,
   pictureFolder,
   pictureOffset,
   removePicture,
+  renamePictures,
   safeFileName,
 } from './app/pictures.ts';
 export { applyNote, canBecomeDive, draftFromNote, MANUAL_DIVE_MODEL, matchNotes, newNote, type DiveNote } from './app/notes.ts';
