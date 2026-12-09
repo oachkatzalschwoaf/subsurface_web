@@ -181,6 +181,9 @@
       const r = await workspace.sync();
       return r.added.length || r.edited ? t.synced(r.added.length, r.edited ?? 0, workspace.source?.kind === 'cloud') : t.refreshed;
     })}>{t.syncNow}</button>
+    <div class="row">
+      <button class="chip" aria-pressed={workspace.autoUpload} onclick={() => workspace.setAutoUpload(!workspace.autoUpload)}>{t.autoUpload}</button>
+    </div>
   {/if}
 </section>
 

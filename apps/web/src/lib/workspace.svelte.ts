@@ -96,6 +96,25 @@ const SITE_EDITS_KEY = 'siteEdits';
 const TRIP_EDITS_KEY = 'tripEdits';
 const NOTES_KEY = 'notes';
 const ADD_INPUT_KEY = 'addInput';
+/** localStorage, like the other settings of this device */
+const AUTO_UPLOAD_KEY = 'topside.autoUpload';
+
+function readFlag(key: string, fallback: boolean): boolean {
+  try {
+    const value = localStorage.getItem(key);
+    return value === null ? fallback : value === '1';
+  } catch {
+    return fallback;
+  }
+}
+
+function writeFlag(key: string, on: boolean): void {
+  try {
+    localStorage.setItem(key, on ? '1' : '0');
+  } catch {
+    // private mode: not remembered
+  }
+}
 
 /** What is typed on the "New" page before uploading, kept so that leaving the page loses nothing. */
 export interface AddInput {
@@ -146,6 +165,13 @@ class Workspace {
   media = $state.raw<MediaItem[]>([]);
   /** Why the current logbook must not be written. */
   problems = $state.raw<string[]>([]);
+  /** Upload each change right away (otherwise only with "Sync"). A setting of this device. */
+  autoUpload = $state(readFlag(AUTO_UPLOAD_KEY, true));
+
+  setAutoUpload(on: boolean): void {
+    this.autoUpload = on;
+    writeFlag(AUTO_UPLOAD_KEY, on);
+  }
 
   /** The secret for the current source, in memory only. */
   private secret: string | null = null;

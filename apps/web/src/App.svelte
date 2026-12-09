@@ -207,7 +207,7 @@
       await change();
       ok = true;
       if (!remote) return t.editSaved;
-      if (!online) return t.editSavedOffline;
+      if (!online || !workspace.autoUpload) return t.editSavedOffline;
       try {
         const r = await workspace.sync();
         return t.synced(r.added.length, r.edited ?? 0, workspace.source?.kind === 'cloud');
@@ -224,7 +224,7 @@
       const result = await workspace.addDives(drafts, trip);
       ok = true;
       if (!remote) return t.addedLocal(result.added.length) + (result.skipped ? ` ${t.skipped(result.skipped)}` : '');
-      if (!online) return t.savedOffline(drafts.length);
+      if (!online || !workspace.autoUpload) return t.savedOffline(drafts.length);
       try {
         const synced = await workspace.sync();
         return t.synced(synced.added.length, synced.edited ?? 0, workspace.source?.kind === 'cloud') + (synced.skipped ? ` ${t.skipped(synced.skipped)}` : '');

@@ -145,6 +145,7 @@ const en = {
   discardConfirm: 'Discard this change? It will not be uploaded.',
   discardAllConfirm: (n: number) => `Discard all ${n} changes that are not synced yet? They will not be uploaded.`,
   syncNow: 'Sync',
+  autoUpload: 'Upload changes at once',
   refreshed: 'Logbook is up to date.',
   savedAt: (when: string) => `Saved on this device: ${when}`,
   savedOffline: (n: number) => `${n} ${n === 1 ? 'dive' : 'dives'} saved on this device; they will be uploaded with the next sync.`,
@@ -480,6 +481,7 @@ const de: Strings = {
   discardConfirm: 'Diese Änderung verwerfen? Sie wird nicht hochgeladen.',
   discardAllConfirm: (n) => `Alle ${n} nicht synchronisierten Änderungen verwerfen? Sie werden nicht hochgeladen.`,
   syncNow: 'Synchronisieren',
+  autoUpload: 'Änderungen sofort hochladen',
   refreshed: 'Logbuch ist aktuell.',
   savedAt: (when) => `Auf diesem Gerät gespeichert: ${when}`,
   savedOffline: (n) =>
