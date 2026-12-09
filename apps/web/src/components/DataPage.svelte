@@ -217,6 +217,14 @@
   <h3>{t.githubTitle}</h3>
   {#if workspace.github}
     <p>{workspace.githubRepo}</p>
+    <label class="switch">
+      <span>{t.githubFetchAll}</span>
+      <input type="checkbox" role="switch" checked={workspace.fetchPictures} onchange={(e) => workspace.setFetchPictures(e.currentTarget.checked)} />
+      <span class="track" aria-hidden="true"></span>
+    </label>
+    {#if workspace.picturesToFetch}
+      <p class="hint" role="status">{t.githubFetching(workspace.picturesFetched, workspace.picturesToFetch)}</p>
+    {/if}
     <button class="secondary" disabled={busy} onclick={disconnectGitHub}>{t.githubDisconnect}</button>
   {:else}
     <form class="github" onsubmit={submitGitHub}>

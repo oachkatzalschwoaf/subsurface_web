@@ -113,7 +113,9 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
   sync, also in local mode, `syncGitHubNow()` uploads the referenced pictures not marked
   `onGitHub` (large JPEGs shrunk by `shrinkPicture`, which replaces the device copy too) and
   mirrors the logbook when its commit changed; its errors are returned, never thrown, so the
-  logbook sync still counts. `fetchPicture()` downloads a missing picture when a dive is shown.
+  logbook sync still counts. Then `fetchMissingPictures()` loads every picture the device lacks in
+  the background (newest dives first; switch `topside.fetchPictures`); `fetchPicture()` also loads
+  one when its dive is shown.
   The media list is written through `setMedia()` (assign first), as downloads run alongside.
 - `lib/sources.ts` — cloud / own git / local sources, `remoteFor()` builds the remote incl. the
   proxy URL, password-manager helpers. Secrets stay in memory; nothing writes them to storage

@@ -143,6 +143,7 @@ const ADD_INPUT_KEY = 'addInput';
 const GITHUB_KEY = 'github';
 /** localStorage, like the other settings of this device */
 const AUTO_UPLOAD_KEY = 'topside.autoUpload';
+const FETCH_PICTURES_KEY = 'topside.fetchPictures';
 
 function readFlag(key: string, fallback: boolean): boolean {
   try {
@@ -219,6 +220,18 @@ class Workspace {
   setAutoUpload(on: boolean): void {
     this.autoUpload = on;
     writeFlag(AUTO_UPLOAD_KEY, on);
+  }
+
+  /** After a sync, fetch every picture of the logbook from GitHub (otherwise only when shown). */
+  fetchPictures = $state(readFlag(FETCH_PICTURES_KEY, true));
+  /** The background download after a sync: pictures done and planned; 0 / 0 when none runs */
+  picturesFetched = $state(0);
+  picturesToFetch = $state(0);
+
+  setFetchPictures(on: boolean): void {
+    this.fetchPictures = on;
+    writeFlag(FETCH_PICTURES_KEY, on);
+    if (on) void this.fetchMissingPictures();
   }
 
   /** The secret for the current source, in memory only. */
@@ -642,7 +655,10 @@ class Workspace {
     return this.queued(async () => {
       const source = this.source;
       const result: ChangeResult = source && isRemote(source) ? await this.withCurrentSecret(() => this.syncNow()) : { added: [], skipped: 0 };
-      if (this.github) result.github = await this.syncGitHubNow();
+      if (this.github) {
+        result.github = await this.syncGitHubNow();
+        void this.fetchMissingPictures();
+      }
       return result;
     });
   }
@@ -757,7 +773,9 @@ class Workspace {
     if (!info.private) throw new GitHubSetupError('public');
     if (!info.canWrite) throw new GitHubSetupError('read-only');
     await this.saveGitHub({ owner: name.owner, repo: name.repo, token: target.token, branch: info.defaultBranch });
-    return this.queued(() => this.syncGitHubNow());
+    const result = await this.queued(() => this.syncGitHubNow());
+    void this.fetchMissingPictures();
+    return result;
   }
 
   /** Forget the repository and its token on this device; nothing in the repository changes. */
@@ -813,6 +831,47 @@ class Workspace {
       return { pictures };
     } catch (error) {
       return { pictures, error };
+    }
+  }
+
+  private prefetching = false;
+
+  /**
+   * Fetch the pictures of the logbook that are in the repository but not on this device, newest
+   * dives first. Runs in the background after a sync (alongside other work, not queued); stops
+   * after three failures in a row, when switched off, or when the repository changes.
+   */
+  private async fetchMissingPictures(): Promise<void> {
+    const config = this.github;
+    const logbook = this.logbook;
+    if (!config || !logbook || !this.fetchPictures || this.prefetching) return;
+    const repo = this.githubRepo;
+    const here = new Set(this.media.map((m) => m.filename));
+    const wanted = [...logbook.dives]
+      .sort((a, b) => b.when - a.when)
+      .flatMap((d) => d.pictures.filter((p) => !here.has(p.filename)).map((p) => ({ filename: p.filename, when: d.when })));
+    if (wanted.length === 0) return;
+    this.prefetching = true;
+    try {
+      const there = (await listBranch(this.target(config), config.branch))?.files;
+      const todo = wanted.filter((w) => there?.has(w.filename));
+      this.picturesFetched = 0;
+      this.picturesToFetch = todo.length;
+      let failures = 0;
+      for (const w of todo) {
+        if (this.githubRepo !== repo || !this.fetchPictures) break;
+        if (await this.fetchPicture(w.filename, w.when)) {
+          this.picturesFetched++;
+          failures = 0;
+        } else if (++failures >= 3) break;
+      }
+      if (this.picturesFetched > 0) void persistStorage();
+    } catch {
+      // no listing (offline?): the next sync tries again
+    } finally {
+      this.prefetching = false;
+      this.picturesFetched = 0;
+      this.picturesToFetch = 0;
     }
   }
 
