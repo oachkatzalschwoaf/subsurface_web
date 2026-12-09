@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { flattenTree, parseLogbook, parseXml, serializeLogbook, serializeXml, type GitTree, type Logbook } from '../src/index.ts';
@@ -85,8 +86,18 @@ describe.skipIf(!existsSync(join(repo, '.git')) || !ssrfPath || !existsSync(ssrf
     return logbook;
   }
 
+  /**
+   * The repository as it was when the export was written (the file's modification time): later
+   * commits, from Subsurface or Topside, would otherwise show up as differences.
+   */
+  function revisionAtExport(): string {
+    const until = statSync(ssrfPath).mtime.toISOString();
+    const rev = execFileSync('git', ['-C', repo, 'log', '-1', '--format=%H', `--until=${until}`]).toString().trim();
+    return rev || 'HEAD';
+  }
+
   it('reads the export like the repository', () => {
-    const fromGit = normalize(parseLogbook(readGitTree(repo)).logbook);
+    const fromGit = normalize(parseLogbook(readGitTree(repo, revisionAtExport())).logbook);
     const parsed = parseXml(readFileSync(ssrfPath, 'utf8'));
     normalize(parsed.logbook);
     expect(parsed.warnings).toEqual([]);
