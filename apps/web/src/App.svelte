@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { listTrips, SyncError, type Dive, type DiveDraft, type DiveEdit, type SiteEdit, type Trip, type TripChoice, type TripEdit } from '@topside/core';
+  import { GitHubError, listTrips, SyncError, type Dive, type DiveDraft, type DiveEdit, type SiteEdit, type Trip, type TripChoice, type TripEdit } from '@topside/core';
   import { onMount } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import AddDives from './components/AddDives.svelte';
@@ -15,7 +15,7 @@
   import { lang, locale, onLanguageChange, t } from './lib/i18n.ts';
   import { overlay } from './lib/overlay.ts';
   import { isRemote, ProxyMissingError } from './lib/sources.ts';
-  import { NO_PASSWORD, workspace } from './lib/workspace.svelte.ts';
+  import { GitHubSetupError, NO_PASSWORD, workspace, type ChangeResult, type GitHubResult } from './lib/workspace.svelte.ts';
 
   // Pages most visits do not open load when needed: the share editor with its fonts, the map with
   // Leaflet's styles, the statistics. The service worker keeps them for offline use.
@@ -63,6 +63,8 @@
   );
   const tab = $derived(route === '#/add' ? 'add' : route === '#/data' ? 'data' : 'log');
   const remote = $derived(workspace.source !== null && isRemote(workspace.source));
+  /** There is something to sync: a remote logbook, or an own GitHub repository for pictures */
+  const canSync = $derived(remote || workspace.github !== null);
   /** Dives can be changed unless the remote logbook is one Topside must not write. */
   const canEdit = $derived(!(remote && workspace.problems.length > 0));
 
@@ -143,7 +145,38 @@
       if (e.kind === 'internal') return e.message;
       return e.message ? `${t.errorNetwork}: ${e.message}` : t.errorNetwork;
     }
+    if (e instanceof GitHubSetupError) return e.reason === 'invalid' ? t.githubBadRepo : e.reason === 'public' ? t.githubPublic : t.githubReadOnly;
+    if (e instanceof GitHubError) {
+      if (e.kind === 'auth') return t.githubAuth;
+      if (e.kind === 'not-found') return t.githubNotFound;
+      if (e.kind === 'forbidden') return `${t.githubForbidden} (${e.message})`;
+      if (e.kind === 'network') return t.githubFailed(e.message ? `${t.errorNetwork}: ${e.message}` : t.errorNetwork);
+      return t.githubFailed(e.message);
+    }
     return e instanceof Error ? e.message : String(e);
+  }
+
+  /** What the GitHub part of a sync did; '' if nothing worth saying. `quiet`: no "up to date". */
+  function githubText(r: GitHubResult | undefined, quiet: boolean): string {
+    if (!r) return '';
+    const uploaded = r.pictures ? t.githubUploaded(r.pictures) : '';
+    if (r.error !== undefined) {
+      const why = message(r.error);
+      return [uploaded, why.startsWith('GitHub') ? why : t.githubFailed(why)].filter(Boolean).join(' ');
+    }
+    return uploaded || (quiet ? '' : t.githubUpToDate);
+  }
+
+  /** The message after a sync; `before` is said first when the logbook itself is local. */
+  function syncText(r: ChangeResult, before = ''): string {
+    const parts = remote
+      ? [
+          r.added.length || r.edited ? t.synced(r.added.length, r.edited ?? 0, workspace.source?.kind === 'cloud') : before || t.refreshed,
+          r.skipped ? t.skipped(r.skipped) : '',
+          githubText(r.github, true),
+        ]
+      : [before, githubText(r.github, before !== '')];
+    return parts.filter(Boolean).join(' ');
   }
 
   async function run(fn: () => Promise<string | void>) {
@@ -161,9 +194,18 @@
 
   async function sync() {
     await run(async () => {
-      const r = await workspace.sync();
-      return r.added.length || r.edited ? t.synced(r.added.length, r.edited ?? 0, workspace.source?.kind === 'cloud') : t.refreshed;
+      return syncText(await workspace.sync());
     });
+  }
+
+  async function connectGitHub(spec: string, token: string): Promise<boolean> {
+    let ok = false;
+    await run(async () => {
+      const r = await workspace.connectGitHub(spec, token);
+      ok = true;
+      return [t.githubConnected(workspace.githubRepo), githubText(r, true)].filter(Boolean).join(' ');
+    });
+    return ok;
   }
 
   async function editSite(edit: SiteEdit): Promise<boolean> {
@@ -206,11 +248,9 @@
     await run(async () => {
       await change();
       ok = true;
-      if (!remote) return t.editSaved;
-      if (!online || !workspace.autoUpload) return t.editSavedOffline;
+      if (!canSync || !online || !workspace.autoUpload) return remote ? t.editSavedOffline : t.editSaved;
       try {
-        const r = await workspace.sync();
-        return t.synced(r.added.length, r.edited ?? 0, workspace.source?.kind === 'cloud');
+        return syncText(await workspace.sync(), remote ? '' : t.editSaved);
       } catch (e) {
         return `${t.editSavedOffline} ${message(e)}`;
       }
@@ -223,11 +263,11 @@
     await run(async () => {
       const result = await workspace.addDives(drafts, trip);
       ok = true;
-      if (!remote) return t.addedLocal(result.added.length) + (result.skipped ? ` ${t.skipped(result.skipped)}` : '');
+      const local = remote ? '' : t.addedLocal(result.added.length) + (result.skipped ? ` ${t.skipped(result.skipped)}` : '');
+      if (!remote && (!canSync || !online || !workspace.autoUpload)) return local;
       if (!online || !workspace.autoUpload) return t.savedOffline(drafts.length);
       try {
-        const synced = await workspace.sync();
-        return t.synced(synced.added.length, synced.edited ?? 0, workspace.source?.kind === 'cloud') + (synced.skipped ? ` ${t.skipped(synced.skipped)}` : '');
+        return syncText(await workspace.sync(), local);
       } catch (e) {
         return `${t.savedOffline(drafts.length)} ${message(e)}`;
       }
@@ -253,7 +293,7 @@
       <div class="summary-actions">
         <a class="pill" href="#/map">{t.map}</a>
         <a class="pill" href="#/stats">{t.stats}</a>
-        {#if remote}
+        {#if canSync}
           <button class="pill" disabled={busy || !online} onclick={sync}>{busy ? t.signingIn : t.syncNow}</button>
         {/if}
       </div>
@@ -349,7 +389,7 @@
       <AddDives {logbook} local={!remote} {busy} onAdd={addDives} />
     {/if}
   {:else if tab === 'data'}
-    <DataPage {busy} {run} />
+    <DataPage {busy} {run} {sync} {connectGitHub} />
   {:else if logbook}
     {@render listPane(null, true)}
   {/if}

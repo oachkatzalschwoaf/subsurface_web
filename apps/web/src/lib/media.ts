@@ -12,6 +12,8 @@ export interface MediaItem {
   type: string;
   size: number;
   addedAt: number;
+  /** "owner/repo" of the GitHub repository that has this picture */
+  onGitHub?: string;
 }
 
 interface StoredMedia {
@@ -36,6 +38,47 @@ export async function mediaBlob(filename: string, preview = false): Promise<Blob
 }
 
 export const deleteMedia = (filename: string): Promise<void> => dbDelete(key(filename));
+
+const TYPES: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  avif: 'image/avif',
+};
+
+/** The image type a file name suggests; '' if unknown (the browser then looks at the bytes). */
+export function typeOfName(filename: string): string {
+  return TYPES[filename.split('.').pop()?.toLowerCase() ?? ''] ?? '';
+}
+
+/** Longest side of a picture after shrinkPicture() */
+const MAX_SIDE = 2560;
+
+/**
+ * A smaller copy of a large JPEG (longest side 2560 px, quality 0.85), for the GitHub repository:
+ * photos of a briefing board stay readable. Other formats keep their bytes, as re-encoding would
+ * change the file name the logbook refers to. Returns `blob` itself when nothing gets smaller.
+ */
+export async function shrinkPicture(blob: Blob): Promise<Blob> {
+  if (blob.type !== 'image/jpeg' || blob.size < 1_000_000) return blob;
+  try {
+    const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const small = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    return small && small.size < blob.size * 0.9 ? small : blob;
+  } catch {
+    return blob;
+  }
+}
 
 /** A JPEG preview at most 480 px wide or high; null if the browser cannot decode the image. */
 async function thumbnail(blob: Blob): Promise<Blob | null> {

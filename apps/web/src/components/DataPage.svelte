@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Sync status, export, backup, import, travel copy and transfer, sign out. */
+  /** Sync status, GitHub repository, export, backup, import, travel copy and transfer, sign out. */
   import { parseLogbook, parseXml } from '@topside/core';
   import { APP_NAME } from '../lib/brand.ts';
   import { backupZip, downloadFile, fullExportZip, readBackupZip, today } from '../lib/files.ts';
@@ -12,7 +12,18 @@
   import LanguagePicker from './LanguagePicker.svelte';
   import RemoteForm from './RemoteForm.svelte';
 
-  let { busy, run }: { busy: boolean; run: (fn: () => Promise<string | void>) => Promise<void> } = $props();
+  let {
+    busy,
+    run,
+    sync,
+    connectGitHub,
+  }: {
+    busy: boolean;
+    run: (fn: () => Promise<string | void>) => Promise<void>;
+    sync: () => Promise<void>;
+    /** resolves to whether the repository was accepted */
+    connectGitHub: (spec: string, token: string) => Promise<boolean>;
+  } = $props();
 
   let panel = $state<'' | 'copy' | 'transfer'>('');
   let targetKind = $state<'cloud' | 'git'>('git');
@@ -20,6 +31,22 @@
 
   const when = $derived(workspace.savedAt ? new Date(workspace.savedAt).toLocaleString(locale) : '');
   const remote = $derived(workspace.source && isRemote(workspace.source));
+
+  let githubSpec = $state('');
+  let githubToken = $state('');
+
+  async function submitGitHub(e: SubmitEvent) {
+    e.preventDefault();
+    if (await connectGitHub(githubSpec, githubToken)) {
+      githubSpec = '';
+      githubToken = '';
+    }
+  }
+
+  function disconnectGitHub() {
+    if (!confirm(t.githubDisconnectConfirm)) return;
+    void run(() => workspace.disconnectGitHub());
+  }
 
   /** What is not synced yet, one entry per change, each can be dropped. */
   const pendingItems = $derived.by(() => {
@@ -141,9 +168,11 @@
   }
 
   function signOut() {
+    // pictures in the GitHub repository are not lost
+    const onlyHere = workspace.media.filter((m) => !workspace.isOnGitHub(m)).length;
     const message =
       (workspace.pendingCount ? t.signOutPending(workspace.pendingCount) : t.signOutConfirm) +
-      (workspace.media.length ? t.signOutMedia(workspace.media.length) : '');
+      (onlyHere ? t.signOutMedia(onlyHere) : '');
     if (!confirm(message)) return;
     run(async () => {
       await workspace.signOut();
@@ -173,13 +202,26 @@
         <button class="link discard-all" disabled={busy} onclick={discardAll}>{t.discardAll}</button>
       {/if}
     {/if}
-    <button class="primary" disabled={busy} onclick={() => run(async () => {
-      const r = await workspace.sync();
-      return r.added.length || r.edited ? t.synced(r.added.length, r.edited ?? 0, workspace.source?.kind === 'cloud') : t.refreshed;
-    })}>{t.syncNow}</button>
+  {/if}
+  {#if remote || workspace.github}
+    <button class="primary" disabled={busy} onclick={sync}>{t.syncNow}</button>
     <div class="row">
       <button class="chip" aria-pressed={workspace.autoUpload} onclick={() => workspace.setAutoUpload(!workspace.autoUpload)}>{t.autoUpload}</button>
     </div>
+  {/if}
+</section>
+
+<section class="card">
+  <h3>{t.githubTitle}</h3>
+  {#if workspace.github}
+    <p>{workspace.githubRepo}</p>
+    <button class="secondary" disabled={busy} onclick={disconnectGitHub}>{t.githubDisconnect}</button>
+  {:else}
+    <form class="github" onsubmit={submitGitHub}>
+      <label>{t.githubRepo}<input required autocomplete="off" autocapitalize="off" spellcheck="false" bind:value={githubSpec} /></label>
+      <label>{t.githubToken}<input type="password" required autocomplete="off" bind:value={githubToken} /></label>
+      <button class="secondary" disabled={busy}>{t.githubConnect}</button>
+    </form>
   {/if}
 </section>
 
@@ -298,6 +340,11 @@
     gap: 12px;
     padding: 6px 0;
     border-top: 1px solid var(--line);
+  }
+  .github {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .discard-all {
     align-self: flex-start;

@@ -90,6 +90,12 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
   `conflict`). `withHeadSymref` works around the Subsurface cloud advertising no `HEAD`, which
   isomorphic-git otherwise rejects. `initRemote` fills an empty branch. `memory-fs.ts` is the
   in-memory fs used in the browser.
+- `sync/github.ts` — an own private GitHub repository next to the logbook, over GitHub's REST API
+  (CORS, no proxy, no isomorphic-git): pictures on the default branch at the paths the logbook
+  references, a copy of the logbook's files on the branch `logbook` (`mirrorFiles`; empty
+  directories cannot be stored). Commits go through blobs/trees/commits and a non-forced ref
+  update with up to three tries; an empty repository is started with a README via the contents
+  API. Never deletes a picture. Tested against `test/helpers/fake-github.ts`.
 
 ### apps/web — Svelte 5 (runes) + Vite
 
@@ -103,8 +109,15 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
   changes work on `editableCopy()` (shares the samples). The round-trip check is stored with the
   logbook. Pending changes can be discarded one by one on the Data page. Deleting a not yet
   synced dive only drops its draft.
+  GitHub (optional, `github` key in IndexedDB, token included — the user's choice): after each
+  sync, also in local mode, `syncGitHubNow()` uploads the referenced pictures not marked
+  `onGitHub` (large JPEGs shrunk by `shrinkPicture`, which replaces the device copy too) and
+  mirrors the logbook when its commit changed; its errors are returned, never thrown, so the
+  logbook sync still counts. `fetchPicture()` downloads a missing picture when a dive is shown.
+  The media list is written through `setMedia()` (assign first), as downloads run alongside.
 - `lib/sources.ts` — cloud / own git / local sources, `remoteFor()` builds the remote incl. the
-  proxy URL, password-manager helpers. Secrets stay in memory; nothing writes them to storage.
+  proxy URL, password-manager helpers. Secrets stay in memory; nothing writes them to storage
+  (only the GitHub token for pictures is stored, see above).
 - `lib/git.ts` — the sync functions of core, loaded on first use from `lib/git-load.ts`
   (isomorphic-git, Buffer polyfill, in-memory fs), so they stay out of the start bundle. Never
   import `fetchLogbook` and the like from `@topside/core` in the web app directly; core is marked
@@ -149,7 +162,8 @@ git smart-HTTP (`git-proxy.php/<host>/<path>`). Only the Subsurface cloud hosts 
 in `git-proxy.config.php` (see `.example.php`, never committed), and only the three git
 endpoints; disallowed hosts get 421. The Vite dev server has the same proxy in `vite.config.ts` —
 keep both allowlists in sync. `public/.htaccess` sets a strict CSP (no inline styles, images from
-`self`/`blob:`/`data:` and map tiles from `tile.openstreetmap.org`), `Referrer-Policy: no-referrer`
+`self`/`blob:`/`data:`, map tiles from `tile.openstreetmap.org`, `connect-src` also
+`https://api.github.com`), `Referrer-Policy: no-referrer`
 (the tile layer sends `strict-origin`, as OpenStreetMap asks for a referrer), passes the
 Authorization header to PHP and enables `AcceptPathInfo`.
 

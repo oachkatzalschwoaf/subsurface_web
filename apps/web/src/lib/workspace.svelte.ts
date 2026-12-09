@@ -7,6 +7,7 @@
  * dives to it and pushes a new commit on top. Nothing is ever overwritten.
  */
 import {
+  addFiles,
   applyDrafts,
   applyEdit,
   applySiteEdit,
@@ -20,7 +21,12 @@ import {
   commitMessageForNewDives,
   flattenTree,
   inspect,
+  listBranch,
   mergeDives,
+  mirrorFiles,
+  parseRepo,
+  readFile,
+  repoInfo,
   newSettings,
   parseLogbook,
   serializeLogbook,
@@ -36,6 +42,7 @@ import {
   type Trip,
   type TripEdit,
   type DiveNote,
+  type GitHubTarget,
   type GitTree,
   type Logbook,
   type Remote,
@@ -44,7 +51,7 @@ import {
 import { APP_NAME } from './brand.ts';
 import { dbDelete, dbGet, dbSet, persistStorage } from './db.ts';
 import { fetchLogbook, freshEnv, initRemote, pushLogbook, remoteHasBranch } from './git.ts';
-import { deleteMedia, loadMediaList, mediaBlob, saveMediaList, storeMedia, takenAt, type MediaItem } from './media.ts';
+import { deleteMedia, loadMediaList, mediaBlob, saveMediaList, shrinkPicture, storeMedia, takenAt, typeOfName, type MediaItem } from './media.ts';
 import {
   credentialId,
   isRemote,
@@ -81,7 +88,44 @@ export interface ChangeResult {
   skipped: number;
   /** Number of changed dives that were uploaded */
   edited?: number;
+  /** What the sync did in the GitHub repository, if one is set up */
+  github?: GitHubResult;
 }
+
+/**
+ * The own GitHub repository for pictures and a copy of the logbook. Kept on this device, token
+ * included (the user chose that over typing it in again).
+ */
+interface GitHubConfig {
+  owner: string;
+  repo: string;
+  token: string;
+  /** the repository's default branch, where the pictures go */
+  branch: string;
+  /** the logbook state last copied: its commit, or "local <savedAt>" */
+  mirrored?: string;
+}
+
+export interface GitHubResult {
+  /** pictures uploaded */
+  pictures: number;
+  /** what went wrong; the logbook sync itself still counts as done */
+  error?: unknown;
+}
+
+/** Why a GitHub repository was not accepted. */
+export class GitHubSetupError extends Error {
+  readonly reason: 'invalid' | 'public' | 'read-only';
+  constructor(reason: 'invalid' | 'public' | 'read-only') {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+/** The branch of the GitHub repository with the copy of the logbook */
+const LOGBOOK_BRANCH = 'logbook';
+/** Pictures per upload commit, at most about this many bytes (all are held in memory) */
+const UPLOAD_BATCH_BYTES = 20_000_000;
 
 /** Message of the SyncError thrown when the password prompt is cancelled. */
 export const NO_PASSWORD = 'No password given';
@@ -96,6 +140,7 @@ const SITE_EDITS_KEY = 'siteEdits';
 const TRIP_EDITS_KEY = 'tripEdits';
 const NOTES_KEY = 'notes';
 const ADD_INPUT_KEY = 'addInput';
+const GITHUB_KEY = 'github';
 /** localStorage, like the other settings of this device */
 const AUTO_UPLOAD_KEY = 'topside.autoUpload';
 
@@ -165,6 +210,9 @@ class Workspace {
   media = $state.raw<MediaItem[]>([]);
   /** Why the current logbook must not be written. */
   problems = $state.raw<string[]>([]);
+  /** The own GitHub repository for pictures and a logbook copy, if set up on this device */
+  github = $state.raw<GitHubConfig | null>(null);
+  githubRepo = $derived(this.github ? `${this.github.owner}/${this.github.repo}` : '');
   /** Upload each change right away (otherwise only with "Sync"). A setting of this device. */
   autoUpload = $state(readFlag(AUTO_UPLOAD_KEY, true));
 
@@ -225,6 +273,7 @@ class Workspace {
       this.tripEdits = (await dbGet<TripEdit[]>(TRIP_EDITS_KEY)) ?? [];
       this.notes = (await dbGet<DiveNote[]>(NOTES_KEY)) ?? [];
       this.media = await loadMediaList();
+      this.github = (await dbGet<GitHubConfig>(GITHUB_KEY)) ?? null;
     } finally {
       this.loaded = true;
     }
@@ -378,8 +427,9 @@ class Workspace {
       await dbDelete(ADD_INPUT_KEY);
       this.notes = [];
       for (const item of this.media) await deleteMedia(item.filename);
-      await saveMediaList([]);
-      this.media = [];
+      await this.setMedia([]);
+      await dbDelete(GITHUB_KEY);
+      this.github = null;
     }
     this.source = null;
     this.tree = null;
@@ -445,13 +495,21 @@ class Workspace {
     await this.saveTripEdits([]);
   }
 
+  /**
+   * Keep the list of pictures on this device. Set before it is stored, so a change computed from
+   * `this.media` right before the call never loses one made meanwhile (downloads run alongside).
+   */
+  private async setMedia(media: MediaItem[]): Promise<void> {
+    this.media = media;
+    await saveMediaList(media);
+  }
+
   private async dropMedia(drop: (item: MediaItem) => boolean): Promise<void> {
     const gone = this.media.filter(drop);
     if (gone.length === 0) return;
     for (const item of gone) await deleteMedia(item.filename);
     const media = this.media.filter((m) => !drop(m));
-    await saveMediaList(media);
-    this.media = media;
+    await this.setMedia(media);
   }
 
   // ---- Editing dives ----------------------------------------------------------------------------
@@ -492,8 +550,7 @@ class Workspace {
     for (const item of gone) await deleteMedia(item.filename);
     if (gone.length) {
       const media = this.media.filter((m) => m.diveWhen !== when);
-      await saveMediaList(media);
-      this.media = media;
+      await this.setMedia(media);
     }
   }
 
@@ -542,8 +599,7 @@ class Workspace {
       pictures.push({ offset: pictureOffset(dive, takenAt(file, exifDate(head))), filename, location: null });
     }
     const media = [...this.media, ...added];
-    await saveMediaList(media);
-    this.media = media;
+    await this.setMedia(media);
     void persistStorage();
     await this.editDive({ when: dive.when, changes: {}, addPictures: pictures });
     return added.length;
@@ -554,8 +610,7 @@ class Workspace {
     await this.editDive({ when: dive.when, changes: {}, removePictures: [filename] });
     await deleteMedia(filename);
     const media = this.media.filter((m) => m.filename !== filename);
-    await saveMediaList(media);
-    this.media = media;
+    await this.setMedia(media);
   }
 
   mediaBlob(filename: string, preview = false): Promise<Blob | null> {
@@ -579,9 +634,17 @@ class Workspace {
     return result;
   }
 
-  /** Fetch the remote state, apply pending dives, push. Retries once if the remote moved on. */
+  /**
+   * Fetch the remote state, apply pending dives, push. Retries once if the remote moved on. Then
+   * bring the GitHub repository up to date (also in local mode); its errors do not fail the sync.
+   */
   sync(): Promise<ChangeResult> {
-    return this.queued(() => this.withCurrentSecret(() => this.syncNow()));
+    return this.queued(async () => {
+      const source = this.source;
+      const result: ChangeResult = source && isRemote(source) ? await this.withCurrentSecret(() => this.syncNow()) : { added: [], skipped: 0 };
+      if (this.github) result.github = await this.syncGitHubNow();
+      return result;
+    });
   }
 
   /**
@@ -655,6 +718,159 @@ class Workspace {
         if (error instanceof SyncError && error.kind === 'conflict' && attempt < 2) continue;
         throw error;
       }
+    }
+  }
+
+  // ---- GitHub -----------------------------------------------------------------------------------
+
+  /** Pictures GitHub did not have (or could not send) since the last sync; not asked for again until then. */
+  private notOnGitHub = new Set<string>();
+  /** Pictures being downloaded */
+  private fetching = new Map<string, Promise<boolean>>();
+
+  private target(config: GitHubConfig): GitHubTarget {
+    return { owner: config.owner, repo: config.repo, token: config.token };
+  }
+
+  private async saveGitHub(config: GitHubConfig | null): Promise<void> {
+    if (config) await dbSet(GITHUB_KEY, config);
+    else await dbDelete(GITHUB_KEY);
+    this.github = config;
+    this.notOnGitHub.clear();
+  }
+
+  /** Whether this picture is in the GitHub repository set up now. */
+  isOnGitHub(item: MediaItem): boolean {
+    return item.onGitHub !== undefined && item.onGitHub === this.githubRepo;
+  }
+
+  /**
+   * Use a private GitHub repository for pictures and a copy of the logbook, then bring it up to
+   * date. Throws GitHubSetupError or GitHubError.
+   */
+  async connectGitHub(spec: string, token: string): Promise<GitHubResult> {
+    const name = parseRepo(spec);
+    if (!name) throw new GitHubSetupError('invalid');
+    const target: GitHubTarget = { ...name, token: token.trim() };
+    const info = await repoInfo(target);
+    // the logbook holds names of people
+    if (!info.private) throw new GitHubSetupError('public');
+    if (!info.canWrite) throw new GitHubSetupError('read-only');
+    await this.saveGitHub({ owner: name.owner, repo: name.repo, token: target.token, branch: info.defaultBranch });
+    return this.queued(() => this.syncGitHubNow());
+  }
+
+  /** Forget the repository and its token on this device; nothing in the repository changes. */
+  disconnectGitHub(): Promise<void> {
+    return this.saveGitHub(null);
+  }
+
+  /**
+   * Upload the pictures of the synced logbook that are on this device but not in the repository,
+   * and copy the logbook's files to the branch "logbook" when the logbook changed since the last
+   * copy. Never throws: an error is returned with what was done until then.
+   */
+  private async syncGitHubNow(): Promise<GitHubResult> {
+    const config = this.github;
+    const tree = this.tree;
+    if (!config || !tree || !this.logbook) return { pictures: 0 };
+    const target = this.target(config);
+    const repo = `${config.owner}/${config.repo}`;
+    let pictures = 0;
+    try {
+      const referenced = new Set(this.logbook.dives.flatMap((d) => d.pictures.map((p) => p.filename)));
+      const todo = this.media.filter((m) => m.onGitHub !== repo && referenced.has(m.filename));
+      if (todo.length > 0) {
+        const there = (await listBranch(target, config.branch))?.files ?? new Map<string, string>();
+        await this.markOnGitHub(todo.filter((m) => there.has(m.filename)).map((m) => m.filename), repo);
+        let batch: { path: string; data: Uint8Array }[] = [];
+        let size = 0;
+        const send = async () => {
+          const message = `Add ${batch.length === 1 ? 'picture' : `${batch.length} pictures`}\n\nCreated by ${agent()}\n`;
+          pictures += (await addFiles(target, config.branch, batch, message)).length;
+          await this.markOnGitHub(batch.map((f) => f.path), repo);
+          batch = [];
+          size = 0;
+        };
+        for (const item of todo) {
+          if (there.has(item.filename)) continue;
+          const blob = await this.uploadCopy(item);
+          if (!blob) continue;
+          batch.push({ path: item.filename, data: new Uint8Array(await blob.arrayBuffer()) });
+          size += blob.size;
+          if (size >= UPLOAD_BATCH_BYTES) await send();
+        }
+        if (batch.length > 0) await send();
+      }
+      const state = this.commit ?? `local ${this.savedAt}`;
+      if (config.mirrored !== state) {
+        const message = `Copy of the logbook${this.commit ? ` at ${this.commit.slice(0, 12)}` : ''}\n\nCreated by ${agent()}\n`;
+        await mirrorFiles(target, LOGBOOK_BRANCH, flattenTree(tree), message);
+        // not if the repository was disconnected or changed meanwhile
+        if (this.github?.owner === config.owner && this.github.repo === config.repo) await this.saveGitHub({ ...this.github, mirrored: state });
+      }
+      this.notOnGitHub.clear();
+      return { pictures };
+    } catch (error) {
+      return { pictures, error };
+    }
+  }
+
+  private async markOnGitHub(filenames: readonly string[], repo: string): Promise<void> {
+    if (filenames.length === 0) return;
+    const names = new Set(filenames);
+    await this.setMedia(this.media.map((m) => (names.has(m.filename) ? { ...m, onGitHub: repo } : m)));
+  }
+
+  /**
+   * The picture as it goes to GitHub: a large JPEG shrunk, and from then on kept shrunk on this
+   * device too, so every device has the same file. null if it is no longer on this device.
+   */
+  private async uploadCopy(item: MediaItem): Promise<Blob | null> {
+    const blob = await mediaBlob(item.filename);
+    if (!blob) return null;
+    const small = await shrinkPicture(blob);
+    if (small !== blob) {
+      await storeMedia(item.filename, small);
+      const media = this.media.map((m) => (m.filename === item.filename ? { ...m, type: small.type, size: small.size } : m));
+      await this.setMedia(media);
+    }
+    return small;
+  }
+
+  /**
+   * Get a picture that is not on this device from the GitHub repository and keep it here.
+   * Resolves to whether it is here now; a picture GitHub does not have is not asked for again
+   * until the next sync.
+   */
+  fetchPicture(filename: string, diveWhen: number): Promise<boolean> {
+    const config = this.github;
+    if (!config || this.notOnGitHub.has(filename)) return Promise.resolve(false);
+    if (this.media.some((m) => m.filename === filename)) return Promise.resolve(true);
+    let download = this.fetching.get(filename);
+    if (!download) {
+      download = this.download(config, filename, diveWhen).finally(() => this.fetching.delete(filename));
+      this.fetching.set(filename, download);
+    }
+    return download;
+  }
+
+  private async download(config: GitHubConfig, filename: string, diveWhen: number): Promise<boolean> {
+    try {
+      const bytes = await readFile(this.target(config), config.branch, filename);
+      if (!bytes) {
+        this.notOnGitHub.add(filename);
+        return false;
+      }
+      const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: typeOfName(filename) });
+      await storeMedia(filename, blob);
+      const item: MediaItem = { filename, diveWhen, type: blob.type, size: blob.size, addedAt: Date.now(), onGitHub: `${config.owner}/${config.repo}` };
+      const media = [...this.media.filter((m) => m.filename !== filename), item];
+      await this.setMedia(media);
+      return true;
+    } catch {
+      this.notOnGitHub.add(filename);
+      return false;
     }
   }
 

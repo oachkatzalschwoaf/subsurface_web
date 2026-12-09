@@ -157,12 +157,12 @@
       <section id="pictures">
         <article lang="de">
           <h2>Bilder</h2>
-          <p>Auf der Tauchgang-Seite „Bilder hinzufügen“. Die Bilder bleiben auf diesem Gerät; das Logbuch bekommt nur einen Verweis (<code>Topside/&lt;Datum Zeit Platz&gt;/&lt;Name&gt;</code>), der Zeitpunkt im Tauchgang kommt aus den Exif-Daten.</p>
+          <p>Auf der Tauchgang-Seite „Bilder hinzufügen“. Die Bilder bleiben auf diesem Gerät (mit einem eigenen <a href="#github">GitHub-Repository</a> auch dort); das Logbuch bekommt nur einen Verweis (<code>Topside/&lt;Datum Zeit Platz&gt;/&lt;Name&gt;</code>), der Zeitpunkt im Tauchgang kommt aus den Exif-Daten.</p>
           <p>Auf den PC kommen sie mit dem Voll-Export (<em>Daten</em>): ZIP entpacken, dann in Subsurface Datei → „Verschobene Mediendateien suchen“ und den entpackten Ordner wählen.</p>
         </article>
         <article lang="en">
           <h2>Pictures</h2>
-          <p>On the dive page, "Add pictures". The pictures stay on this device; the logbook only gets a reference (<code>Topside/&lt;date time site&gt;/&lt;name&gt;</code>), and the moment in the dive comes from the Exif data.</p>
+          <p>On the dive page, "Add pictures". The pictures stay on this device (and with an own <a href="#github">GitHub repository</a> there as well); the logbook only gets a reference (<code>Topside/&lt;date time site&gt;/&lt;name&gt;</code>), and the moment in the dive comes from the Exif data.</p>
           <p>They get to the PC with the full export (<em>Data</em>): unpack the ZIP, then in Subsurface use File → "Find moved media files" and pick the unpacked folder.</p>
         </article>
       </section>
@@ -232,6 +232,35 @@
           <p>The app keeps a copy of the logbook on the device and works without network. With network it uploads each change at once. Without network, or with "Upload changes at once" turned off under <em>Data</em>, new dives and changes wait on the device until "Sync" (in the logbook or under <em>Data</em>) uploads them all together.</p>
           <p>When syncing, the app fetches the latest state from the server and writes its changes on top; it never overwrites anything. If the logbook changed in the meantime, it tries once more. Sync in Subsurface Desktop or Mobile afterwards to see the changes.</p>
           <p>If the logbook contains something the app does not understand yet, it does not write to it, but still shows it.</p>
+        </article>
+      </section>
+
+      <section id="github">
+        <article lang="de">
+          <h2>GitHub: Bilder und Logbuch-Kopie</h2>
+          <p>Bilder liegen sonst nur auf dem Gerät, auf dem sie hinzugefügt wurden. Mit einem eigenen, privaten GitHub-Repository kommen sie auf jedes Gerät. Die Subsurface-Cloud bekommt weiterhin nur die Verweise, Subsurface selbst merkt davon nichts.</p>
+          <ol>
+            <li>Auf github.com ein <strong>privates</strong> Repository anlegen. Öffentliche lehnt die App ab: das Logbuch enthält Namen.</li>
+            <li>Einen Token anlegen: Settings → Developer settings → Personal access tokens → Fine-grained tokens. Repository access: „Only select repositories“ mit nur diesem Repository; Berechtigung <strong>Contents: Read and write</strong>.</li>
+            <li>Unter <em>Daten</em> bei „GitHub: Bilder und Logbuch-Kopie“ das Repository (<code>Besitzer/Name</code> oder die github.com-Adresse) und den Token eintragen, „Verbinden“.</li>
+          </ol>
+          <p>Der Token bleibt auf diesem Gerät gespeichert, bis „Trennen“ oder „Abmelden und Daten auf diesem Gerät löschen“; jedes Gerät wird einmal eingerichtet. Läuft der Token ab, meldet die App „GitHub akzeptiert den Token nicht.“: trennen und mit einem neuen Token verbinden.</p>
+          <p>Bei jedem Synchronisieren lädt die App die Bilder des Logbuchs hoch, die noch nicht im Repository sind. Große JPEG-Fotos werden dabei verkleinert (längste Seite 2560 Pixel), auch die Kopie auf dem Gerät. Fehlt ein Bild auf einem Gerät, holt die App es beim Öffnen des Tauchgangs aus dem Repository. Ein Logbuch „Nur auf diesem Gerät“ bekommt dafür ebenfalls „Synchronisieren“.</p>
+          <p>Dazu kommt eine Kopie der Logbuch-Dateien im Branch <code>logbook</code> (ohne leere Ordner, die speichert git nicht). Bilder, die in der App entfernt werden, bleiben im Repository. Ein Fehler bei GitHub hält das Synchronisieren des Logbuchs nicht auf; er steht in der Meldung danach.</p>
+          <p>Auf dem PC: das Repository klonen, dann in Subsurface Datei → „Verschobene Mediendateien suchen“ und den geklonten Ordner wählen.</p>
+        </article>
+        <article lang="en">
+          <h2>GitHub: pictures and logbook copy</h2>
+          <p>Otherwise pictures stay on the device they were added on. With an own, private GitHub repository they get to every device. The Subsurface cloud still gets only the references, and Subsurface itself does not notice anything.</p>
+          <ol>
+            <li>Create a <strong>private</strong> repository on github.com. The app refuses public ones: the logbook holds names.</li>
+            <li>Create a token: Settings → Developer settings → Personal access tokens → Fine-grained tokens. Repository access: "Only select repositories" with only this repository; permission <strong>Contents: Read and write</strong>.</li>
+            <li>Under <em>Data</em>, at "GitHub: pictures and logbook copy", enter the repository (<code>owner/name</code> or its github.com address) and the token, then "Connect".</li>
+          </ol>
+          <p>The token stays stored on this device until "Disconnect" or "Sign out and delete data on this device"; set up each device once. When the token expires, the app says "GitHub does not accept the token.": disconnect and connect with a new token.</p>
+          <p>With every sync the app uploads the logbook's pictures that are not in the repository yet. Large JPEG photos are shrunk on the way (longest side 2560 pixels), the copy on the device as well. When a device lacks a picture, the app fetches it from the repository when the dive is opened. A logbook "Only on this device" gets "Sync" for this, too.</p>
+          <p>The repository also gets a copy of the logbook's files on the branch <code>logbook</code> (without empty folders, git does not store them). Pictures removed in the app stay in the repository. A GitHub error does not stop the logbook sync; it is in the message afterwards.</p>
+          <p>On the PC: clone the repository, then in Subsurface use File → "Find moved media files" and pick the cloned folder.</p>
         </article>
       </section>
 

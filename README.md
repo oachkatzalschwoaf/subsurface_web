@@ -49,7 +49,12 @@ official mobile app, use those.
 - **Share images** with selectable numbers, fonts, colours, text size, portrait or landscape
   formats, a profile of adjustable height and width, and a transparent, gradient, single-colour or
   photo background (a photo starts in its own format); every field can be moved on its own.
-- **Export and import** Subsurface XML (`.ssrf`), full backups (ZIP) and restore.
+- **Pictures** on a dive, kept on the device; the logbook gets references that Subsurface's "Find
+  moved media files" matches. Optionally an own private **GitHub repository** gets the pictures
+  (large JPEGs shrunk) and a copy of the logbook, so every device and the PC has them; the
+  Subsurface cloud only holds the references.
+- **Export and import** Subsurface XML (`.ssrf`), full backups (ZIP), a full export with pictures,
+  and restore.
 - **Trip mode:** copy the logbook into an own git repository before a trip, work with the copy, and
   transfer the new dives into the Subsurface cloud afterwards — the original stays untouched while
   travelling.
@@ -68,6 +73,9 @@ app"). On iPhone: Safari → Share → "Add to Home Screen".
   the full history stays available in the repository.
 - Browsers cannot talk to the Subsurface cloud directly (no CORS), so a small PHP proxy next to the
   app forwards the git traffic. It runs on ordinary shared hosting.
+- The GitHub repository for pictures is reached through GitHub's REST API straight from the
+  browser, with a fine-grained token stored on the device; only files that are missing are
+  transferred.
 
 ## Disclaimer
 

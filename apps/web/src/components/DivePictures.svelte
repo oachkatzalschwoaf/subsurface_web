@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
    * The pictures of a dive: previews of those kept on this device, the names of the others
-   * (added on a PC or another phone), adding and removing, and a full-screen view.
+   * (added on a PC or another phone; fetched from the GitHub repository if one is set up), adding
+   * and removing, and a full-screen view.
    */
   import type { Dive, Picture } from '@topside/core';
   import { t } from '../lib/i18n.ts';
@@ -43,6 +44,23 @@
     };
   });
 
+  // Pictures from other devices: from the GitHub repository, one after the other, while shown.
+  $effect(() => {
+    if (!workspace.github) return;
+    const missing = dive.pictures.filter((p) => !stored.has(p.filename)).map((p) => p.filename);
+    const when = dive.when;
+    let cancelled = false;
+    void (async () => {
+      for (const filename of missing) {
+        if (cancelled) return;
+        await workspace.fetchPicture(filename, when);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  });
+
   const label = (p: Picture) => {
     const minutes = Math.round(p.offset / 60);
     return p.offset < 0 ? t.pictureBefore(-minutes) : t.pictureAt(minutes);
@@ -50,7 +68,8 @@
   const shortName = (filename: string) => filename.split('/').pop() ?? filename;
 
   async function show(picture: Picture) {
-    const blob = stored.has(picture.filename) ? await workspace.mediaBlob(picture.filename) : null;
+    if (!stored.has(picture.filename)) await workspace.fetchPicture(picture.filename, dive.when);
+    const blob = await workspace.mediaBlob(picture.filename);
     open = { picture, url: blob ? URL.createObjectURL(blob) : null };
   }
   function close() {
@@ -99,7 +118,7 @@
         <span class="secondary button">{t.addPictures}</span>
         <input bind:this={input} type="file" accept="image/*" multiple onchange={(e) => add(e.currentTarget.files)} />
       </label>
-      <p class="hint">{t.picturesHint}</p>
+      <p class="hint">{workspace.github ? t.picturesHintGitHub : t.picturesHint}</p>
     {/if}
   </section>
 {/if}
