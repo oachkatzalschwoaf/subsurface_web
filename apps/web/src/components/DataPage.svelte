@@ -205,9 +205,11 @@
   {/if}
   {#if remote || workspace.github}
     <button class="primary" disabled={busy} onclick={sync}>{t.syncNow}</button>
-    <div class="row">
-      <button class="chip" aria-pressed={workspace.autoUpload} onclick={() => workspace.setAutoUpload(!workspace.autoUpload)}>{t.autoUpload}</button>
-    </div>
+    <label class="switch">
+      <span>{t.autoUpload}</span>
+      <input type="checkbox" role="switch" checked={workspace.autoUpload} onchange={(e) => workspace.setAutoUpload(e.currentTarget.checked)} />
+      <span class="track" aria-hidden="true"></span>
+    </label>
   {/if}
 </section>
 
@@ -340,6 +342,56 @@
     gap: 12px;
     padding: 6px 0;
     border-top: 1px solid var(--line);
+  }
+  .switch {
+    position: relative;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+    font-size: 1rem;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .switch input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    padding: 0;
+  }
+  .track {
+    position: relative;
+    flex: none;
+    width: 48px;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--line);
+    transition: background 0.15s;
+  }
+  .track::before {
+    content: '';
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+    transition: transform 0.15s;
+  }
+  .switch input:checked + .track {
+    background: var(--accent);
+  }
+  .switch input:checked + .track::before {
+    transform: translateX(20px);
+  }
+  .switch input:focus-visible + .track {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   .github {
     display: flex;
