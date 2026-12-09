@@ -153,7 +153,10 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
   (with `VITE_APP_NAME`) and `sw.js` caching the build including `help.html` (its text and the
   icons go into the cache version); `git-proxy.php` is never cached. Pages: network first, but
   after 3 s the cached copy answers. The previous cache version is kept (an open page may still
-  load its lazy chunks), older ones are deleted.
+  load its lazy chunks), older ones are deleted. A new `sw.js` takes over at once (`skipWaiting`,
+  `clients.claim`), but there is no update notice: a running page keeps its version until it is
+  reloaded (an installed app on Android until it is restarted). `.htaccess` sends
+  `Cache-Control: no-cache` for the pages, `sw.js` and the manifest.
 - UI conventions in `App.svelte`: results and errors go through `run()` into the toast bar at the
   bottom (cleared on a route change); full-screen overlays are `<dialog>`s with `use:overlay`
   (`lib/overlay.ts`), which adds a history entry so the phone's back button closes them. The
