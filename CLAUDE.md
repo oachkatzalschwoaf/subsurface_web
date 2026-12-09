@@ -79,6 +79,8 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
   `app/pictures.ts`: picture references ("Topside/<date time site>/<name>", so Subsurface's
   "Find moved media files" matches the unpacked full export), offsets from Exif, ordering as
   Subsurface's add_picture(). The images stay in IndexedDB (`apps/web/src/lib/media.ts`).
+  `clashingPictureNames` renames a pending picture at sync when another device used its name for
+  a different picture meanwhile (same dive and moment ±2 s = the same picture, kept once).
 - `subsurface/gas.ts` — gas use and SAC exactly as Subsurface computes them (real-gas
   compressibility, salinity, surface pressure); the XML export writes `sac` like Subsurface.
   `app/stats.ts` — logbook statistics and the dive search.
