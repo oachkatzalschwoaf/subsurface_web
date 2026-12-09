@@ -158,11 +158,13 @@
         <article lang="de">
           <h2>Bilder</h2>
           <p>Auf der Tauchgang-Seite „Bilder hinzufügen“. Die Bilder bleiben auf diesem Gerät (mit einem eigenen <a href="#github">GitHub-Repository</a> auch dort); das Logbuch bekommt nur einen Verweis (<code>Topside/&lt;Datum Zeit Platz&gt;/&lt;Name&gt;</code>), der Zeitpunkt im Tauchgang kommt aus den Exif-Daten.</p>
+          <p>Fügen zwei Geräte vor dem Synchronisieren verschiedene Bilder mit gleichem Namen zum selben Tauchgang hinzu, bekommt das später synchronisierte einen neuen Namen (etwa <code>image (2).jpg</code>). Dasselbe Bild auf zwei Geräten bleibt ein Bild.</p>
           <p>Auf den PC kommen sie mit dem Voll-Export (<em>Daten</em>): ZIP entpacken, dann in Subsurface Datei → „Verschobene Mediendateien suchen“ und den entpackten Ordner wählen.</p>
         </article>
         <article lang="en">
           <h2>Pictures</h2>
           <p>On the dive page, "Add pictures". The pictures stay on this device (and with an own <a href="#github">GitHub repository</a> there as well); the logbook only gets a reference (<code>Topside/&lt;date time site&gt;/&lt;name&gt;</code>), and the moment in the dive comes from the Exif data.</p>
+          <p>When two devices add different pictures of the same name to the same dive before syncing, the one synced later gets a new name (such as <code>image (2).jpg</code>). The same picture added on two devices stays one picture.</p>
           <p>They get to the PC with the full export (<em>Data</em>): unpack the ZIP, then in Subsurface use File → "Find moved media files" and pick the unpacked folder.</p>
         </article>
       </section>
@@ -290,12 +292,12 @@
       <section id="trip">
         <article lang="de">
           <h2>Reisemodus und Übertragen</h2>
-          <p>Vor einer Reise: unter <em>Daten</em> „In eigenes git kopieren“ legt eine Kopie des Logbuchs in einem leeren git-Repository an; „Ab jetzt mit der Kopie arbeiten“ wechselt dorthin. Das Original bleibt während der Reise unberührt.</p>
+          <p>Vor einer Reise: unter <em>Daten</em> → „Erweitert“ „In eigenes git kopieren“ legt eine Kopie des Logbuchs in einem leeren git-Repository an; „Ab jetzt mit der Kopie arbeiten“ wechselt dorthin. Das Original bleibt während der Reise unberührt.</p>
           <p>Nach der Reise: „Tauchgänge übertragen“ kopiert die Tauchgänge, die dem Ziel fehlen, mit ihren Plätzen und Reisen zum Beispiel in die Subsurface-Cloud. Im Ziel wird nichts geändert oder gelöscht.</p>
         </article>
         <article lang="en">
           <h2>Trip mode and transfer</h2>
-          <p>Before a trip: under <em>Data</em>, "Copy to own git" puts a copy of the logbook into an empty git repository; "Work with the copy from now on" switches to it. The original stays untouched during the trip.</p>
+          <p>Before a trip: under <em>Data</em> → "Advanced", "Copy to own git" puts a copy of the logbook into an empty git repository; "Work with the copy from now on" switches to it. The original stays untouched during the trip.</p>
           <p>After the trip: "Transfer dives" copies the dives the target is missing, with their sites and trips, for example into the Subsurface cloud. Nothing in the target is changed or deleted.</p>
         </article>
       </section>

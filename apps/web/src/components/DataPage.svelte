@@ -261,28 +261,33 @@
 </section>
 
 <section class="card">
-  <h3>{t.travelTitle}</h3>
-  <p class="hint">{t.travelHint}</p>
-  <div class="row">
-    <button class="secondary" aria-pressed={panel === 'copy'} onclick={() => (panel = panel === 'copy' ? '' : 'copy')}>{t.copyToGit}</button>
-    <button class="secondary" aria-pressed={panel === 'transfer'} onclick={() => (panel = panel === 'transfer' ? '' : 'transfer')}>{t.transferDives}</button>
-  </div>
-  {#if panel === 'copy'}
-    <p class="hint">{t.copyHint}</p>
-    <RemoteForm kind="git" {busy} submitLabel={t.copyToGit} onSubmit={copyTo} />
-    {#if copied}
-      <button class="primary" disabled={busy} onclick={switchToCopy}>{t.switchToCopy}</button>
-    {/if}
-  {:else if panel === 'transfer'}
-    <p class="hint">{t.transferHint}</p>
-    <div class="row">
-      <button class="chip" aria-pressed={targetKind === 'cloud'} onclick={() => (targetKind = 'cloud')}>{t.srcCloud}</button>
-      <button class="chip" aria-pressed={targetKind === 'git'} onclick={() => (targetKind = 'git')}>{t.srcGit}</button>
+  <details class="advanced">
+    <summary>{t.advanced}</summary>
+    <div class="advanced-body">
+      <h3>{t.travelTitle}</h3>
+      <p class="hint">{t.travelHint}</p>
+      <div class="row">
+        <button class="secondary" aria-pressed={panel === 'copy'} onclick={() => (panel = panel === 'copy' ? '' : 'copy')}>{t.copyToGit}</button>
+        <button class="secondary" aria-pressed={panel === 'transfer'} onclick={() => (panel = panel === 'transfer' ? '' : 'transfer')}>{t.transferDives}</button>
+      </div>
+      {#if panel === 'copy'}
+        <p class="hint">{t.copyHint}</p>
+        <RemoteForm kind="git" {busy} submitLabel={t.copyToGit} onSubmit={copyTo} />
+        {#if copied}
+          <button class="primary" disabled={busy} onclick={switchToCopy}>{t.switchToCopy}</button>
+        {/if}
+      {:else if panel === 'transfer'}
+        <p class="hint">{t.transferHint}</p>
+        <div class="row">
+          <button class="chip" aria-pressed={targetKind === 'cloud'} onclick={() => (targetKind = 'cloud')}>{t.srcCloud}</button>
+          <button class="chip" aria-pressed={targetKind === 'git'} onclick={() => (targetKind = 'git')}>{t.srcGit}</button>
+        </div>
+        {#key targetKind}
+          <RemoteForm kind={targetKind} {busy} submitLabel={t.transferDives} onSubmit={transferTo} />
+        {/key}
+      {/if}
     </div>
-    {#key targetKind}
-      <RemoteForm kind={targetKind} {busy} submitLabel={t.transferDives} onSubmit={transferTo} />
-    {/key}
-  {/if}
+  </details>
 </section>
 
 <section class="card">
@@ -400,6 +405,20 @@
   .switch input:focus-visible + .track {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  .advanced-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .advanced > summary {
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .advanced[open] > summary {
+    margin-bottom: 12px;
   }
   .github {
     display: flex;
