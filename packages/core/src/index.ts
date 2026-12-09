@@ -59,6 +59,20 @@ export { appendDives, commitMessageForChanges, commitMessageForNewDives, createS
 export { createMemoryFs } from './sync/memory-fs.ts';
 export { addHeadSymref, fetchLogbook, initRemote, pushLogbook, remoteHasBranch, withHeadSymref, type CommitInfo, type GitEnv, type Remote, type Snapshot } from './sync/sync.ts';
 export { SyncError, type SyncErrorKind } from './sync/errors.ts';
+export {
+  addFiles,
+  blobId,
+  GitHubError,
+  listBranch,
+  mirrorFiles,
+  parseRepo,
+  readFile,
+  repoInfo,
+  type BranchListing,
+  type GitHubErrorKind,
+  type GitHubTarget,
+  type RepoInfo,
+} from './sync/github.ts';
 export { inspect } from './subsurface/inspect.ts';
 export { toTm, ZERO_C_IN_MKELVIN, type Tm } from './subsurface/units.ts';
 export * from './subsurface/model.ts';
