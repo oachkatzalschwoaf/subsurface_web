@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addFiles, blobId, GitHubError, listBranch, mirrorFiles, parseRepo, readFile, repoInfo, type GitHubTarget } from '../src/sync/github.ts';
+import { addFiles, blobId, GitHubError, listBranch, mirrorFiles, parseRepo, readFile, repoInfo, writeTextFile, type GitHubTarget } from '../src/sync/github.ts';
 import { flattenTree, serializeLogbook } from '../src/index.ts';
 import { parseLogbook } from '../src/subsurface/parse.ts';
 import { sampleRepo } from './fixtures/sample-repo.ts';
@@ -129,5 +129,17 @@ describe('GitHub copy of the logbook', () => {
     const copied = gh.files('logbook');
     expect(copied.size).toBe(40);
     expect(text(copied.get('2026/11/dive-39/Divecomputer'))).toBe(files.get('2026/11/dive-39/Divecomputer'));
+  });
+
+  it('writes a settings file, and only when it changes', async () => {
+    const gh = await fakeGitHub();
+    const t = target(gh);
+    const settings = '{ "pcFolder": "C:/Users/diver/dive-media" }\n';
+    expect(await writeTextFile(t, 'main', 'topside.json', settings, 'settings')).toBe(true);
+    expect(new TextDecoder().decode((await readFile(t, 'main', 'topside.json'))!)).toBe(settings);
+    expect(gh.files('main').has('README.md')).toBe(true);
+    expect(await writeTextFile(t, 'main', 'topside.json', settings, 'again')).toBe(false);
+    expect(await writeTextFile(t, 'main', 'topside.json', '{}\n', 'changed')).toBe(true);
+    expect(new TextDecoder().decode(gh.files('main').get('topside.json'))).toBe('{}\n');
   });
 });

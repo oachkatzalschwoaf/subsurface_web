@@ -12,6 +12,44 @@ import type { DiveEdit } from './edits.ts';
 
 export const MEDIA_ROOT = 'Topside';
 
+/** "…/Topside/<folder>/<name>" at the end of a reference; group 1 is the part from "Topside" on. */
+const OWN_PICTURE = /(?:^|\/)(Topside\/[^/]+\/[^/]+)$/;
+
+/**
+ * The part of a picture reference from "Topside/" on ("Topside/<date time site>/<name>"): the
+ * same whether the reference is relative or points into a folder on a PC (placePictures). It is
+ * the image's key on a device and its path in the GitHub repository. Other references (added in
+ * Subsurface) are their own key.
+ */
+export function pictureKey(filename: string): string {
+  return OWN_PICTURE.exec(filename)?.[1] ?? filename;
+}
+
+/**
+ * Point the references to Topside's pictures at a folder on the PC, "<folder>/Topside/<…>/<name>"
+ * (a clone of the GitHub repository), so Subsurface Desktop finds them there without searching;
+ * with folder '' they become relative again. References added in Subsurface stay as they are.
+ * Returns the dives that changed.
+ */
+export function placePictures(logbook: Logbook, folder: string): Dive[] {
+  const changed: Dive[] = [];
+  for (const dive of logbook.dives) {
+    let touched = false;
+    const pictures = dive.pictures.map((p) => {
+      const key = OWN_PICTURE.exec(p.filename)?.[1];
+      const wanted = key && (folder ? `${folder}/${key}` : key);
+      if (!wanted || wanted === p.filename) return p;
+      touched = true;
+      return { ...p, filename: wanted };
+    });
+    if (touched) {
+      dive.pictures = pictures.sort(comparePictures);
+      changed.push(dive);
+    }
+  }
+  return changed;
+}
+
 /** A file name without characters Windows, macOS or Linux reject, and without a path. */
 export function safeFileName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? '';
@@ -36,7 +74,10 @@ export function pictureFileName(logbook: Logbook, dive: Dive, originalName: stri
   return freeName(`${MEDIA_ROOT}/${pictureFolder(logbook, dive)}/${safeFileName(originalName)}`, taken);
 }
 
-/** `filename`, or "<stem> (2)<ext>", "(3)" … in the same folder: the first not in `taken` (lower case). */
+/**
+ * `filename`, or "<stem> (2)<ext>", "(3)" … in the same folder: the first whose key
+ * (pictureKey, lower case) is not in `taken`.
+ */
 function freeName(filename: string, taken: ReadonlySet<string>): string {
   const slash = filename.lastIndexOf('/');
   const folder = filename.slice(0, slash + 1);
@@ -44,7 +85,7 @@ function freeName(filename: string, taken: ReadonlySet<string>): string {
   const dot = name.lastIndexOf('.');
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
   let candidate = filename;
-  for (let n = 2; taken.has(candidate.toLowerCase()); n++) candidate = `${folder}${stem} (${n})${ext}`;
+  for (let n = 2; taken.has(pictureKey(candidate).toLowerCase()); n++) candidate = `${folder}${stem} (${n})${ext}`;
   return candidate;
 }
 
@@ -61,17 +102,19 @@ const SAME_MOMENT = 2;
  * Returns old name → new name; apply it with renamePictures().
  */
 export function clashingPictureNames(logbook: Logbook, edits: readonly DiveEdit[], taken: Iterable<string> = []): Map<string, string> {
-  const inLogbook = new Set(logbook.dives.flatMap((d) => d.pictures.map((p) => p.filename.toLowerCase())));
-  const used = new Set([...inLogbook, ...[...taken].map((n) => n.toLowerCase())]);
-  for (const edit of edits) for (const p of edit.addPictures ?? []) used.add(p.filename.toLowerCase());
+  // compared by key, so a relative reference and one into a PC folder are the same picture
+  const key = (filename: string) => pictureKey(filename).toLowerCase();
+  const inLogbook = new Set(logbook.dives.flatMap((d) => d.pictures.map((p) => key(p.filename))));
+  const used = new Set([...inLogbook, ...[...taken].map(key)]);
+  for (const edit of edits) for (const p of edit.addPictures ?? []) used.add(key(p.filename));
   const renames = new Map<string, string>();
   for (const edit of edits) {
     const dive = logbook.dives.find((d) => d.when === edit.when);
     for (const p of edit.addPictures ?? []) {
-      if (!inLogbook.has(p.filename.toLowerCase())) continue;
+      if (!inLogbook.has(key(p.filename))) continue;
       if (dive?.pictures.some((q) => Math.abs(q.offset - p.offset) <= SAME_MOMENT)) continue;
       const name = freeName(p.filename, used);
-      used.add(name.toLowerCase());
+      used.add(key(name));
       renames.set(p.filename, name);
     }
   }

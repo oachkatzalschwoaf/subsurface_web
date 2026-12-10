@@ -7,7 +7,9 @@ import {
   mergeEdits,
   parseLogbook,
   pictureFileName,
+  pictureKey,
   pictureOffset,
+  placePictures,
   renamePictures,
   safeFileName,
   serializeLogbook,
@@ -164,5 +166,49 @@ describe('pictures added on two devices before syncing', () => {
     expect(clashingPictureNames(logbook, [mine(900)], [filename, second]).get(filename)).toBe(filename.replace('image.jpg', 'image (3).jpg'));
     const free: DiveEdit = { when: WHEN1, changes: {}, addPictures: [{ offset: 900, filename: filename.replace('image.jpg', 'other.jpg'), location: null }] };
     expect(clashingPictureNames(logbook, [free]).size).toBe(0);
+  });
+});
+
+describe('pictures in a folder on the PC', () => {
+  const FOLDER = 'C:/Users/diver/dive-media';
+
+  it('keys a reference by its part from "Topside/" on', () => {
+    expect(pictureKey('Topside/2026-04-26 10-13 Spot/a.jpg')).toBe('Topside/2026-04-26 10-13 Spot/a.jpg');
+    expect(pictureKey(`${FOLDER}/Topside/2026-04-26 10-13 Spot/a.jpg`)).toBe('Topside/2026-04-26 10-13 Spot/a.jpg');
+    expect(pictureKey('C:/Users/diver/Desktop/b.png')).toBe('C:/Users/diver/Desktop/b.png');
+  });
+
+  it('points own references into the folder and back, and leaves others alone', () => {
+    const logbook = load();
+    const dive = logbook.dives.find((d) => d.when === WHEN1)!;
+    const own = pictureFileName(logbook, dive, 'a.jpg', new Set());
+    applyEdit(logbook, {
+      when: WHEN1,
+      changes: {},
+      addPictures: [
+        { offset: 60, filename: own, location: null },
+        { offset: 120, filename: 'C:/Users/diver/Desktop/b.png', location: null },
+      ],
+    });
+    const names = () => logbook.dives.find((d) => d.when === WHEN1)!.pictures.map((p) => p.filename);
+    const before = names().filter((f) => f !== own && !f.endsWith('b.png'));
+    expect(placePictures(logbook, FOLDER).map((d) => d.when)).toEqual([WHEN1]);
+    expect(names()).toContain(`${FOLDER}/${own}`);
+    expect(names()).toContain('C:/Users/diver/Desktop/b.png');
+    expect(names().filter((f) => f !== `${FOLDER}/${own}` && !f.endsWith('b.png'))).toEqual(before);
+    expect(placePictures(logbook, FOLDER)).toEqual([]);
+    // written and read again unchanged
+    expect(parseLogbook(serializeLogbook(logbook)).logbook.dives.find((d) => d.when === WHEN1)!.pictures.map((p) => p.filename)).toEqual(names());
+    placePictures(logbook, '');
+    expect(names()).toContain(own);
+  });
+
+  it('sees a relative reference and one in the folder as the same picture', () => {
+    const logbook = load();
+    const dive = logbook.dives.find((d) => d.when === WHEN1)!;
+    const own = pictureFileName(logbook, dive, 'image.jpg', new Set());
+    applyEdit(logbook, { when: WHEN1, changes: {}, addPictures: [{ offset: 300, filename: own, location: null }] });
+    const mine: DiveEdit = { when: WHEN1, changes: {}, addPictures: [{ offset: 900, filename: `${FOLDER}/${own}`, location: null }] };
+    expect(clashingPictureNames(logbook, [mine]).get(`${FOLDER}/${own}`)).toBe(`${FOLDER}/${own.replace('image.jpg', 'image (2).jpg')}`);
   });
 });
