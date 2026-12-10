@@ -9,7 +9,7 @@
   import '@fontsource/kanit/latin-800.css';
   import '@fontsource/pacifico/latin-400.css';
   import '@fontsource/righteous/latin-400.css';
-  import { sacRate, toTm, type Dive, type Logbook } from '@topside/core';
+  import { pictureKey, sacRate, toTm, type Dive, type Logbook } from '@topside/core';
   import { onDestroy } from 'svelte';
   import { APP_NAME } from '../lib/brand.ts';
   import { downsample, profile, summary } from '../lib/dive-data.ts';
@@ -389,10 +389,10 @@
   onDestroy(() => photo?.close());
 
   // The dive's own pictures on this device, offered as background
-  const divePhotos = $derived(dive.pictures.filter((p) => workspace.media.some((m) => m.filename === p.filename)));
+  const divePhotos = $derived(dive.pictures.filter((p) => workspace.media.some((m) => m.filename === pictureKey(p.filename))));
   let photoPreviews = $state<{ filename: string; url: string }[]>([]);
   $effect(() => {
-    const wanted = divePhotos.map((p) => p.filename);
+    const wanted = divePhotos.map((p) => pictureKey(p.filename));
     const urls: { filename: string; url: string }[] = [];
     let cancelled = false;
     void (async () => {

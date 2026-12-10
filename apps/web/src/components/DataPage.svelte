@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Sync status, GitHub repository, export, backup, import, travel copy and transfer, sign out. */
-  import { parseLogbook, parseXml } from '@topside/core';
+  import { parseLogbook, parseXml, pictureKey } from '@topside/core';
   import { APP_NAME } from '../lib/brand.ts';
   import { backupZip, downloadFile, fullExportZip, readBackupZip, today } from '../lib/files.ts';
   import { formatDate } from '../lib/format.ts';
@@ -17,12 +17,15 @@
     run,
     sync,
     connectGitHub,
+    savePcFolder,
   }: {
     busy: boolean;
     run: (fn: () => Promise<string | void>) => Promise<void>;
     sync: () => Promise<void>;
     /** resolves to whether the repository was accepted */
     connectGitHub: (spec: string, token: string) => Promise<boolean>;
+    /** resolves to whether the folder was stored */
+    savePcFolder: (path: string) => Promise<boolean>;
   } = $props();
 
   let panel = $state<'' | 'copy' | 'transfer'>('');
@@ -41,6 +44,17 @@
       githubSpec = '';
       githubToken = '';
     }
+  }
+
+  let pcFolder = $state('');
+  // shows the stored folder, also when another device changed it
+  $effect(() => {
+    pcFolder = workspace.pcFolder;
+  });
+
+  async function submitPcFolder(e: SubmitEvent) {
+    e.preventDefault();
+    await savePcFolder(pcFolder);
   }
 
   function disconnectGitHub() {
@@ -92,7 +106,7 @@
 
   /** Pictures referenced by the logbook that are kept on this device */
   const exportable = $derived.by(() => {
-    const referenced = new Set(workspace.view?.logbook.dives.flatMap((d) => d.pictures.map((p) => p.filename)) ?? []);
+    const referenced = new Set(workspace.view?.logbook.dives.flatMap((d) => d.pictures.map((p) => pictureKey(p.filename))) ?? []);
     return workspace.media.filter((m) => referenced.has(m.filename));
   });
 
@@ -222,6 +236,10 @@
       <input type="checkbox" role="switch" checked={workspace.fetchPictures} onchange={(e) => workspace.setFetchPictures(e.currentTarget.checked)} />
       <span class="track" aria-hidden="true"></span>
     </label>
+    <form class="github" onsubmit={submitPcFolder}>
+      <label>{t.githubPcFolder}<input autocomplete="off" autocapitalize="off" spellcheck="false" bind:value={pcFolder} /></label>
+      <button class="secondary" disabled={busy || pcFolder.trim() === workspace.pcFolder}>{t.save}</button>
+    </form>
     {#if workspace.picturesToFetch}
       <p class="hint" role="status">{t.githubFetching(workspace.picturesFetched, workspace.picturesToFetch)}</p>
     {/if}

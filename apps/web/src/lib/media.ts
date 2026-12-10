@@ -5,7 +5,10 @@
 import { dbDelete, dbGet, dbSet } from './db.ts';
 
 export interface MediaItem {
-  /** The file name used in the logbook, "Topside/<folder>/<name>" */
+  /**
+   * The picture's key: the logbook reference from "Topside/" on, "Topside/<folder>/<name>"
+   * (pictureKey; the reference may point into a folder on the PC). Also its path on GitHub.
+   */
   filename: string;
   /** Dive.when of the dive it belongs to */
   diveWhen: number;

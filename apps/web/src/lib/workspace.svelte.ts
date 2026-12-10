@@ -18,7 +18,9 @@ import {
   exifDate,
   mergeEdits,
   pictureFileName,
+  pictureKey,
   pictureOffset,
+  placePictures,
   commitMessageForNewDives,
   flattenTree,
   inspect,
@@ -35,6 +37,7 @@ import {
   serializeXml,
   SyncError,
   unflattenTree,
+  writeTextFile,
   type CommitInfo,
   type Dive,
   type DiveDraft,
@@ -106,6 +109,11 @@ interface GitHubConfig {
   branch: string;
   /** the logbook state last copied: its commit, or "local <savedAt>" */
   mirrored?: string;
+  /**
+   * The folder on the PC with a clone of the repository; Topside's picture references point
+   * into it. Shared by all devices through SETTINGS_FILE in the repository; '' or missing: none.
+   */
+  pcFolder?: string;
 }
 
 export interface GitHubResult {
@@ -117,8 +125,8 @@ export interface GitHubResult {
 
 /** Why a GitHub repository was not accepted. */
 export class GitHubSetupError extends Error {
-  readonly reason: 'invalid' | 'public' | 'read-only';
-  constructor(reason: 'invalid' | 'public' | 'read-only') {
+  readonly reason: 'invalid' | 'public' | 'read-only' | 'folder';
+  constructor(reason: 'invalid' | 'public' | 'read-only' | 'folder') {
     super(reason);
     this.reason = reason;
   }
@@ -126,6 +134,19 @@ export class GitHubSetupError extends Error {
 
 /** The branch of the GitHub repository with the copy of the logbook */
 const LOGBOOK_BRANCH = 'logbook';
+/** Settings all devices share, on the repository's default branch */
+const SETTINGS_FILE = 'topside.json';
+
+/**
+ * A folder on a PC as written into picture references: forward slashes, no slash at the end, and
+ * without a last "/Topside" (the references add that). null if it is not an absolute path.
+ */
+function normalizeFolder(path: string): string | null {
+  const folder = path.trim().replace(/\\/g, '/').replace(/\/+$/, '').replace(/\/Topside$/i, '');
+  if (folder === '') return '';
+  return /^(?:[A-Za-z]:\/|\/)/.test(folder) ? folder : null;
+}
+
 /** Pictures per upload commit, at most about this many bytes (all are held in memory) */
 const UPLOAD_BATCH_BYTES = 20_000_000;
 
@@ -216,6 +237,8 @@ class Workspace {
   /** The own GitHub repository for pictures and a logbook copy, if set up on this device */
   github = $state.raw<GitHubConfig | null>(null);
   githubRepo = $derived(this.github ? `${this.github.owner}/${this.github.repo}` : '');
+  /** Where Topside's picture references point on the PC; '' for relative references */
+  pcFolder = $derived(this.github?.pcFolder ?? '');
   /** Upload each change right away (otherwise only with "Sync"). A setting of this device. */
   autoUpload = $state(readFlag(AUTO_UPLOAD_KEY, true));
 
@@ -490,7 +513,7 @@ class Workspace {
   /** Drop a change of a dive; pictures it added stay off the dive and leave this device. */
   async discardEdit(edit: DiveEdit): Promise<void> {
     await this.saveEdits(this.edits.filter((e) => e !== edit));
-    const added = new Set((edit.addPictures ?? []).map((p) => p.filename));
+    const added = new Set((edit.addPictures ?? []).map((p) => pictureKey(p.filename)));
     await this.dropMedia((m) => added.has(m.filename));
   }
 
@@ -521,7 +544,9 @@ class Workspace {
 
   /** Keep pictures on this device under the names a sync gave them (see clashingPictureNames). */
   private async renameMedia(renames: ReadonlyMap<string, string>): Promise<void> {
-    for (const [from, to] of renames) {
+    for (const [fromName, toName] of renames) {
+      const from = pictureKey(fromName);
+      const to = pictureKey(toName);
       const item = this.media.find((m) => m.filename === from);
       if (!item) continue;
       const blob = await mediaBlob(from);
@@ -614,16 +639,18 @@ class Workspace {
   async addPictures(dive: Dive, files: readonly File[]): Promise<number> {
     const logbook = this.view?.logbook;
     if (!logbook || files.length === 0) return 0;
-    const taken = new Set([...logbook.dives.flatMap((d) => d.pictures), ...this.media].map((p) => p.filename.toLowerCase()));
+    const taken = new Set([...logbook.dives.flatMap((d) => d.pictures), ...this.media].map((p) => pictureKey(p.filename).toLowerCase()));
+    const folder = this.pcFolder;
     const added: MediaItem[] = [];
     const pictures = [];
     for (const file of files) {
       const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
-      const filename = pictureFileName(logbook, dive, file.name, taken);
-      taken.add(filename.toLowerCase());
-      await storeMedia(filename, file);
-      added.push({ filename, diveWhen: dive.when, type: file.type, size: file.size, addedAt: Date.now() });
-      pictures.push({ offset: pictureOffset(dive, takenAt(file, exifDate(head))), filename, location: null });
+      // "Topside/<date time site>/<name>": the key on this device and the path on GitHub
+      const key = pictureFileName(logbook, dive, file.name, taken);
+      taken.add(key.toLowerCase());
+      await storeMedia(key, file);
+      added.push({ filename: key, diveWhen: dive.when, type: file.type, size: file.size, addedAt: Date.now() });
+      pictures.push({ offset: pictureOffset(dive, takenAt(file, exifDate(head))), filename: folder ? `${folder}/${key}` : key, location: null });
     }
     const media = [...this.media, ...added];
     await this.setMedia(media);
@@ -635,8 +662,9 @@ class Workspace {
   /** Remove a picture reference from the dive, and the picture from this device. */
   async removePicture(dive: Dive, filename: string): Promise<void> {
     await this.editDive({ when: dive.when, changes: {}, removePictures: [filename] });
-    await deleteMedia(filename);
-    const media = this.media.filter((m) => m.filename !== filename);
+    const key = pictureKey(filename);
+    await deleteMedia(key);
+    const media = this.media.filter((m) => m.filename !== key);
     await this.setMedia(media);
   }
 
@@ -668,7 +696,8 @@ class Workspace {
   sync(): Promise<ChangeResult> {
     return this.queued(async () => {
       const source = this.source;
-      const result: ChangeResult = source && isRemote(source) ? await this.withCurrentSecret(() => this.syncNow()) : { added: [], skipped: 0 };
+      if (this.github) await this.readRepoSettings();
+      const result: ChangeResult = source && isRemote(source) ? await this.withCurrentSecret(() => this.syncNow()) : await this.placeLocalPictures();
       if (this.github) {
         result.github = await this.syncGitHubNow();
         void this.fetchMissingPictures();
@@ -733,6 +762,9 @@ class Workspace {
         const trip = applyTripEdit(logbook, edit);
         if (trip) trips.push(trip);
       }
+      // pictures added elsewhere (or before the PC folder was set) point into the PC folder too
+      const folder = this.pcFolder;
+      if (folder) for (const dive of placePictures(logbook, folder)) if (!edited.includes(dive) && !added.includes(dive)) edited.push(dive);
       const changes = edited.length + deleted.length + sites.length + new Set(trips).size;
       if (added.length === 0 && changes === 0) {
         await this.save(source, snapshot.tree, snapshot.commit, []);
@@ -755,6 +787,50 @@ class Workspace {
   }
 
   // ---- GitHub -----------------------------------------------------------------------------------
+
+  /** Local mode: point the pictures into the PC folder, as a sync does for a remote logbook. */
+  private async placeLocalPictures(): Promise<ChangeResult> {
+    const folder = this.pcFolder;
+    if (!folder || !this.source || !this.logbook) return { added: [], skipped: 0 };
+    const logbook = this.editable();
+    const moved = placePictures(logbook, folder);
+    if (moved.length > 0) await this.save(this.source, serializeLogbook(logbook), null, []);
+    return { added: [], skipped: 0, edited: moved.length };
+  }
+
+  /** The shared settings from the repository; on failure (offline) the ones known so far. */
+  private async readRepoSettings(): Promise<void> {
+    const config = this.github;
+    if (!config) return;
+    try {
+      const bytes = await readFile(this.target(config), config.branch, SETTINGS_FILE);
+      let folder = '';
+      if (bytes) {
+        const value = (JSON.parse(new TextDecoder().decode(bytes)) as { pcFolder?: unknown }).pcFolder;
+        folder = (typeof value === 'string' ? normalizeFolder(value) : null) ?? '';
+      }
+      if (folder !== (config.pcFolder ?? '') && this.github === config) await this.saveGitHub({ ...config, pcFolder: folder });
+    } catch {
+      // offline, or not readable: keep the folder known so far
+    }
+  }
+
+  /**
+   * Set the folder on the PC where the repository is cloned ('' for none), for all devices: it is
+   * stored in the repository. The next sync points the pictures' references into it.
+   */
+  setPcFolder(path: string): Promise<void> {
+    const folder = normalizeFolder(path);
+    if (folder === null) return Promise.reject(new GitHubSetupError('folder'));
+    return this.queued(async () => {
+      const config = this.github;
+      if (!config) throw new Error('No GitHub repository');
+      const text = `${JSON.stringify({ pcFolder: folder }, null, 2)}\n`;
+      const message = `${folder ? 'Set' : 'Clear'} the picture folder on the PC\n\nCreated by ${agent()}\n`;
+      await writeTextFile(this.target(config), config.branch, SETTINGS_FILE, text, message);
+      if (this.github === config) await this.saveGitHub({ ...config, pcFolder: folder });
+    });
+  }
 
   /** Pictures GitHub did not have (or could not send) since the last sync; not asked for again until then. */
   private notOnGitHub = new Set<string>();
@@ -790,6 +866,7 @@ class Workspace {
     if (!info.private) throw new GitHubSetupError('public');
     if (!info.canWrite) throw new GitHubSetupError('read-only');
     await this.saveGitHub({ owner: name.owner, repo: name.repo, token: target.token, branch: info.defaultBranch });
+    await this.readRepoSettings();
     const result = await this.queued(() => this.syncGitHubNow());
     void this.fetchMissingPictures();
     return result;
@@ -813,7 +890,7 @@ class Workspace {
     const repo = `${config.owner}/${config.repo}`;
     let pictures = 0;
     try {
-      const referenced = new Set(this.logbook.dives.flatMap((d) => d.pictures.map((p) => p.filename)));
+      const referenced = new Set(this.logbook.dives.flatMap((d) => d.pictures.map((p) => pictureKey(p.filename))));
       const todo = this.media.filter((m) => m.onGitHub !== repo && referenced.has(m.filename));
       if (todo.length > 0) {
         const there = (await listBranch(target, config.branch))?.files ?? new Map<string, string>();
@@ -866,7 +943,7 @@ class Workspace {
     const here = new Set(this.media.map((m) => m.filename));
     const wanted = [...logbook.dives]
       .sort((a, b) => b.when - a.when)
-      .flatMap((d) => d.pictures.filter((p) => !here.has(p.filename)).map((p) => ({ filename: p.filename, when: d.when })));
+      .flatMap((d) => d.pictures.map((p) => ({ filename: pictureKey(p.filename), when: d.when })).filter((p) => !here.has(p.filename)));
     if (wanted.length === 0) return;
     this.prefetching = true;
     try {

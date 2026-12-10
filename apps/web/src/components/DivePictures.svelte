@@ -4,7 +4,7 @@
    * (added on a PC or another phone; fetched from the GitHub repository if one is set up), adding
    * and removing, and a full-screen view.
    */
-  import type { Dive, Picture } from '@topside/core';
+  import { pictureKey, type Dive, type Picture } from '@topside/core';
   import { t } from '../lib/i18n.ts';
   import { overlay } from '../lib/overlay.ts';
   import { workspace } from '../lib/workspace.svelte.ts';
@@ -19,7 +19,7 @@
   } = $props();
 
   let input = $state<HTMLInputElement>();
-  /** Object URLs of the previews, by file name */
+  /** Object URLs of the previews, by picture key (pictureKey) */
   let previews = $state<Record<string, string>>({});
   let open = $state<{ picture: Picture; url: string | null } | null>(null);
 
@@ -27,7 +27,7 @@
 
   // Load previews for the pictures on this device; release them when they are no longer shown.
   $effect(() => {
-    const wanted = dive.pictures.filter((p) => stored.has(p.filename)).map((p) => p.filename);
+    const wanted = dive.pictures.map((p) => pictureKey(p.filename)).filter((key) => stored.has(key));
     let cancelled = false;
     const urls: Record<string, string> = {};
     void (async () => {
@@ -47,7 +47,7 @@
   // Pictures from other devices: from the GitHub repository, one after the other, while shown.
   $effect(() => {
     if (!workspace.github) return;
-    const missing = dive.pictures.filter((p) => !stored.has(p.filename)).map((p) => p.filename);
+    const missing = dive.pictures.map((p) => pictureKey(p.filename)).filter((key) => !stored.has(key));
     const when = dive.when;
     let cancelled = false;
     void (async () => {
@@ -68,8 +68,9 @@
   const shortName = (filename: string) => filename.split('/').pop() ?? filename;
 
   async function show(picture: Picture) {
-    if (!stored.has(picture.filename)) await workspace.fetchPicture(picture.filename, dive.when);
-    const blob = await workspace.mediaBlob(picture.filename);
+    const key = pictureKey(picture.filename);
+    if (!stored.has(key)) await workspace.fetchPicture(key, dive.when);
+    const blob = await workspace.mediaBlob(key);
     open = { picture, url: blob ? URL.createObjectURL(blob) : null };
   }
   function close() {
@@ -102,10 +103,10 @@
         {#each dive.pictures as p (p.filename)}
           <li>
             <button class="pic" onclick={() => show(p)} title={shortName(p.filename)}>
-              {#if previews[p.filename]}
-                <img src={previews[p.filename]} alt={shortName(p.filename)} loading="lazy" />
+              {#if previews[pictureKey(p.filename)]}
+                <img src={previews[pictureKey(p.filename)]} alt={shortName(p.filename)} loading="lazy" />
               {:else}
-                <span class="missing">{shortName(p.filename)}<small>{stored.has(p.filename) ? '' : t.pictureMissing}</small></span>
+                <span class="missing">{shortName(p.filename)}<small>{stored.has(pictureKey(p.filename)) ? '' : t.pictureMissing}</small></span>
               {/if}
               <small class="when">{label(p)}</small>
             </button>

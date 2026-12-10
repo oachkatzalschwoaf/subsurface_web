@@ -81,6 +81,11 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
   Subsurface's add_picture(). The images stay in IndexedDB (`apps/web/src/lib/media.ts`).
   `clashingPictureNames` renames a pending picture at sync when another device used its name for
   a different picture meanwhile (same dive and moment ±2 s = the same picture, kept once).
+  `pictureKey` = the reference from "Topside/" on: the key in IndexedDB and the path on GitHub.
+  With a PC folder (`topside.json` in the GitHub repository, shared by all devices, read before
+  each sync) references become "<folder>/Topside/…" so Subsurface Desktop finds the clone's files;
+  `placePictures` rewrites them at every sync. Subsurface has no media base folder setting, and
+  its "Find moved media files" only keeps a per-PC mapping (its `hashes` file).
 - `subsurface/gas.ts` — gas use and SAC exactly as Subsurface computes them (real-gas
   compressibility, salinity, surface pressure); the XML export writes `sac` like Subsurface.
   `app/stats.ts` — logbook statistics and the dive search.

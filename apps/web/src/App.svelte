@@ -145,7 +145,8 @@
       if (e.kind === 'internal') return e.message;
       return e.message ? `${t.errorNetwork}: ${e.message}` : t.errorNetwork;
     }
-    if (e instanceof GitHubSetupError) return e.reason === 'invalid' ? t.githubBadRepo : e.reason === 'public' ? t.githubPublic : t.githubReadOnly;
+    if (e instanceof GitHubSetupError)
+      return e.reason === 'invalid' ? t.githubBadRepo : e.reason === 'public' ? t.githubPublic : e.reason === 'folder' ? t.githubBadFolder : t.githubReadOnly;
     if (e instanceof GitHubError) {
       if (e.kind === 'auth') return t.githubAuth;
       if (e.kind === 'not-found') return t.githubNotFound;
@@ -196,6 +197,23 @@
     await run(async () => {
       return syncText(await workspace.sync());
     });
+  }
+
+  /** Store the PC folder for all devices, then sync, which points the picture references into it. */
+  async function savePcFolder(path: string): Promise<boolean> {
+    let ok = false;
+    await run(async () => {
+      await workspace.setPcFolder(path);
+      ok = true;
+      const saved = t.githubPcFolderSaved(workspace.pcFolder);
+      if (!online) return saved;
+      try {
+        return `${saved} ${syncText(await workspace.sync())}`;
+      } catch (e) {
+        return `${saved} ${message(e)}`;
+      }
+    });
+    return ok;
   }
 
   async function connectGitHub(spec: string, token: string): Promise<boolean> {
@@ -389,7 +407,7 @@
       <AddDives {logbook} local={!remote} {busy} onAdd={addDives} />
     {/if}
   {:else if tab === 'data'}
-    <DataPage {busy} {run} {sync} {connectGitHub} />
+    <DataPage {busy} {run} {sync} {connectGitHub} {savePcFolder} />
   {:else if logbook}
     {@render listPane(null, true)}
   {/if}

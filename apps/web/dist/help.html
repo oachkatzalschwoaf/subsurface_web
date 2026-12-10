@@ -159,13 +159,13 @@
       <section id="pictures">
         <article lang="de">
           <h2>Bilder</h2>
-          <p>Auf der Tauchgang-Seite „Bilder hinzufügen“. Die Bilder bleiben auf diesem Gerät (mit einem eigenen <a href="#github">GitHub-Repository</a> auch dort); das Logbuch bekommt nur einen Verweis (<code>Topside/&lt;Datum Zeit Platz&gt;/&lt;Name&gt;</code>), der Zeitpunkt im Tauchgang kommt aus den Exif-Daten.</p>
+          <p>Auf der Tauchgang-Seite „Bilder hinzufügen“. Die Bilder bleiben auf diesem Gerät (mit einem eigenen <a href="#github">GitHub-Repository</a> auch dort); das Logbuch bekommt nur einen Verweis (<code>Topside/&lt;Datum Zeit Platz&gt;/&lt;Name&gt;</code>, mit einem <a href="#github">Ordner am PC</a> dessen Pfad davor), der Zeitpunkt im Tauchgang kommt aus den Exif-Daten.</p>
           <p>Fügen zwei Geräte vor dem Synchronisieren verschiedene Bilder mit gleichem Namen zum selben Tauchgang hinzu, bekommt das später synchronisierte einen neuen Namen (etwa <code>image (2).jpg</code>). Dasselbe Bild auf zwei Geräten bleibt ein Bild.</p>
           <p>Auf den PC kommen sie mit dem Voll-Export (<em>Daten</em>): ZIP entpacken, dann in Subsurface Datei → „Verschobene Mediendateien suchen“ und den entpackten Ordner wählen.</p>
         </article>
         <article lang="en">
           <h2>Pictures</h2>
-          <p>On the dive page, "Add pictures". The pictures stay on this device (and with an own <a href="#github">GitHub repository</a> there as well); the logbook only gets a reference (<code>Topside/&lt;date time site&gt;/&lt;name&gt;</code>), and the moment in the dive comes from the Exif data.</p>
+          <p>On the dive page, "Add pictures". The pictures stay on this device (and with an own <a href="#github">GitHub repository</a> there as well); the logbook only gets a reference (<code>Topside/&lt;date time site&gt;/&lt;name&gt;</code>, with a <a href="#github">folder on the PC</a> its path in front), and the moment in the dive comes from the Exif data.</p>
           <p>When two devices add different pictures of the same name to the same dive before syncing, the one synced later gets a new name (such as <code>image (2).jpg</code>). The same picture added on two devices stays one picture.</p>
           <p>They get to the PC with the full export (<em>Data</em>): unpack the ZIP, then in Subsurface use File → "Find moved media files" and pick the unpacked folder.</p>
         </article>
@@ -251,7 +251,8 @@
           <p>Der Token bleibt auf diesem Gerät gespeichert, bis „Trennen“ oder „Abmelden und Daten auf diesem Gerät löschen“; jedes Gerät wird einmal eingerichtet. Läuft der Token ab, meldet die App „GitHub akzeptiert den Token nicht.“: trennen und mit einem neuen Token verbinden.</p>
           <p>Bei jedem Synchronisieren lädt die App die Bilder des Logbuchs hoch, die noch nicht im Repository sind. Große JPEG-Fotos werden dabei verkleinert (längste Seite 2560 Pixel), auch die Kopie auf dem Gerät. Danach lädt sie im Hintergrund alle Bilder, die auf diesem Gerät fehlen, die neuesten Tauchgänge zuerst; ist „Alle Bilder auf dieses Gerät laden“ aus, holt sie ein Bild erst beim Öffnen des Tauchgangs. Ein Logbuch „Nur auf diesem Gerät“ bekommt dafür ebenfalls „Synchronisieren“.</p>
           <p>Dazu kommt eine Kopie der Logbuch-Dateien im Branch <code>logbook</code> (ohne leere Ordner, die speichert git nicht). Bilder, die in der App entfernt werden, bleiben im Repository. Ein Fehler bei GitHub hält das Synchronisieren des Logbuchs nicht auf; er steht in der Meldung danach.</p>
-          <p>Auf dem PC: das Repository klonen, dann in Subsurface Datei → „Verschobene Mediendateien suchen“ und den geklonten Ordner wählen.</p>
+          <p>Für Subsurface am PC: das Repository in einen Ordner klonen (etwa mit GitHub Desktop oder <code>git clone</code>) und dessen Pfad unter „Ordner am PC (Klon des Repositorys)“ eintragen, zum Beispiel <code>C:/Users/Name/subsurface_log</code>. Die Einstellung liegt im Repository (<code>topside.json</code>) und gilt für alle verbundenen Geräte. Ab dem nächsten Synchronisieren zeigen die Bildverweise aus Topside in diesen Ordner; nach <code>git pull</code> findet Subsurface Desktop die Bilder dort ohne Suchen. Bilder, die in Subsurface selbst hinzugefügt wurden, bleiben, wie sie sind.</p>
+          <p>Ohne Ordner am PC: in Subsurface Datei → „Verschobene Mediendateien suchen“ und den geklonten Ordner wählen; für neue Bilder nach jedem <code>git pull</code> wieder.</p>
         </article>
         <article lang="en">
           <h2>GitHub: pictures and logbook copy</h2>
@@ -264,7 +265,8 @@
           <p>The token stays stored on this device until "Disconnect" or "Sign out and delete data on this device"; set up each device once. When the token expires, the app says "GitHub does not accept the token.": disconnect and connect with a new token.</p>
           <p>With every sync the app uploads the logbook's pictures that are not in the repository yet. Large JPEG photos are shrunk on the way (longest side 2560 pixels), the copy on the device as well. Afterwards it loads every picture this device lacks in the background, newest dives first; with "Load all pictures onto this device" turned off, it fetches a picture only when its dive is opened. A logbook "Only on this device" gets "Sync" for this, too.</p>
           <p>The repository also gets a copy of the logbook's files on the branch <code>logbook</code> (without empty folders, git does not store them). Pictures removed in the app stay in the repository. A GitHub error does not stop the logbook sync; it is in the message afterwards.</p>
-          <p>On the PC: clone the repository, then in Subsurface use File → "Find moved media files" and pick the cloned folder.</p>
+          <p>For Subsurface on the PC: clone the repository into a folder (for example with GitHub Desktop or <code>git clone</code>) and enter its path under "Folder on the PC (clone of the repository)", such as <code>C:/Users/name/subsurface_log</code>. The setting is kept in the repository (<code>topside.json</code>) and applies to all connected devices. From the next sync on, Topside's picture references point into that folder; after <code>git pull</code> Subsurface Desktop finds the pictures there without searching. Pictures added in Subsurface itself stay as they are.</p>
+          <p>Without a folder on the PC: in Subsurface use File → "Find moved media files" and pick the cloned folder; again after each <code>git pull</code> for new pictures.</p>
         </article>
       </section>
 
