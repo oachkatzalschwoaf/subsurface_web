@@ -83,11 +83,69 @@
   async function add(files: FileList | null) {
     const list = files ? Array.from(files) : [];
     if (input) input.value = '';
+    await addFiles(list);
+  }
+
+  async function addFiles(list: File[]) {
     if (!list.length || !onChange) return;
     await onChange(async () => {
       await workspace.addPictures(dive, list);
     });
   }
+
+  let zone = $state<HTMLElement>();
+  let dropping = $state(false);
+
+  // On a PC: pictures dragged onto the card are added like chosen ones. Listeners, not attributes:
+  // the card is no control of its own (pictures can also be chosen with the button).
+  $effect(() => {
+    const el = zone;
+    if (!el || !onChange) return;
+    let depth = 0;
+    const files = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
+    const enter = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      depth++;
+      dropping = true;
+    };
+    const over = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = 'copy';
+    };
+    const leave = (e: DragEvent) => {
+      if (!files(e) || --depth > 0) return;
+      depth = 0;
+      dropping = false;
+    };
+    const drop = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      depth = 0;
+      dropping = false;
+      void addFiles([...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/')));
+    };
+    // a picture dropped next to the card would otherwise replace the app with the file
+    const guard = (e: DragEvent) => {
+      if (!files(e) || el.contains(e.target as Node)) return;
+      e.preventDefault();
+      if (e.type === 'dragover') e.dataTransfer!.dropEffect = 'none';
+    };
+    const listeners: [EventTarget, string, (e: DragEvent) => void][] = [
+      [el, 'dragenter', enter],
+      [el, 'dragover', over],
+      [el, 'dragleave', leave],
+      [el, 'drop', drop],
+      [window, 'dragover', guard],
+      [window, 'drop', guard],
+    ];
+    for (const [target, type, fn] of listeners) target.addEventListener(type, fn as EventListener);
+    return () => {
+      for (const [target, type, fn] of listeners) target.removeEventListener(type, fn as EventListener);
+      dropping = false;
+    };
+  });
 
   async function remove(picture: Picture) {
     if (!onChange || !confirm(t.pictureRemoveConfirm)) return;
@@ -98,7 +156,7 @@
 </script>
 
 {#if dive.pictures.length > 0 || onChange}
-  <section class="card">
+  <section class="card" class:dropping bind:this={zone}>
     <h3>{t.pictures}</h3>
     {#if dive.pictures.length > 0}
       <ul class="grid-pics">
@@ -148,6 +206,11 @@
     margin: 0;
     font-size: 0.9rem;
     color: var(--muted);
+  }
+  .dropping {
+    outline: 2px dashed var(--accent);
+    outline-offset: -2px;
+    background: color-mix(in srgb, var(--accent) 10%, var(--card));
   }
   .grid-pics {
     list-style: none;
