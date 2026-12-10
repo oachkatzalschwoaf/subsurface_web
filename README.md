@@ -51,8 +51,8 @@ official mobile app, use those.
   photo background (a photo starts in its own format); every field can be moved on its own.
 - **Pictures** on a dive, kept on the device; the logbook gets references that Subsurface's "Find
   moved media files" matches. Optionally an own private **GitHub repository** gets the pictures
-  (large JPEGs shrunk) and a copy of the logbook, so every device and the PC has them; the
-  Subsurface cloud only holds the references.
+  (large JPEGs shrunk) and a copy of the logbook (its files, and as `logbook.ssrf`), so every
+  device and the PC has them; the Subsurface cloud only holds the references.
 - **Export and import** Subsurface XML (`.ssrf`), full backups (ZIP), a full export with pictures,
   and restore.
 - **Trip mode:** copy the logbook into an own git repository before a trip, work with the copy, and

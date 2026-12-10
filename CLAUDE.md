@@ -100,7 +100,8 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
 - `sync/github.ts` — an own private GitHub repository next to the logbook, over GitHub's REST API
   (CORS, no proxy, no isomorphic-git): pictures on the default branch at the paths the logbook
   references, a copy of the logbook's files on the branch `logbook` (`mirrorFiles`; empty
-  directories cannot be stored). Commits go through blobs/trees/commits and a non-forced ref
+  directories cannot be stored), single files such as `topside.json` and `logbook.ssrf` with
+  `writeTextFile` (blob as its own request, commit only when it differs). Commits go through blobs/trees/commits and a non-forced ref
   update with up to three tries; an empty repository is started with a README via the contents
   API. Never deletes a picture. Tested against `test/helpers/fake-github.ts`.
 
@@ -119,8 +120,11 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
   GitHub (optional, `github` key in IndexedDB, token included — the user's choice): after each
   sync, also in local mode, `syncGitHubNow()` uploads the referenced pictures not marked
   `onGitHub` (large JPEGs shrunk by `shrinkPicture`, which replaces the device copy too) and
-  mirrors the logbook when its commit changed; its errors are returned, never thrown, so the
-  logbook sync still counts. Then `fetchMissingPictures()` loads every picture the device lacks in
+  copies the logbook when its state (commit, or "local <savedAt>") differs from `copied`: its
+  files to the branch `logbook`, Subsurface XML to `logbook.ssrf` on the default branch; its
+  errors are returned, never thrown, so the logbook sync still counts. `toUpload` (pending
+  changes, or `githubBehind`) highlights "Sync" — with "upload at once" off it is the only
+  trigger, so small changes do not each become a commit. Then `fetchMissingPictures()` loads every picture the device lacks in
   the background (newest dives first; switch `topside.fetchPictures`); `fetchPicture()` also loads
   one when its dive is shown.
   The media list is written through `setMedia()` (assign first), as downloads run alongside.

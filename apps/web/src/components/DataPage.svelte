@@ -202,7 +202,11 @@
   <p>{workspace.source?.kind === 'local' ? t.srcLocal : workspace.label}</p>
   {#if when}<p class="hint">{t.savedAt(when)}</p>{/if}
   {#if remote}
-    <p class="hint">{workspace.pendingCount ? t.pendingCount(workspace.pendingCount) : t.allSynced}</p>
+    {#if workspace.pendingCount}
+      <p class="hint">{t.pendingCount(workspace.pendingCount)}</p>
+    {:else if !workspace.toUpload}
+      <p class="hint">{t.allSynced}</p>
+    {/if}
     {#if pendingItems.length > 0}
       <ul class="pending">
         {#each pendingItems as item (item.key)}
@@ -218,7 +222,7 @@
     {/if}
   {/if}
   {#if remote || workspace.github}
-    <button class="primary" disabled={busy} onclick={sync}>{t.syncNow}</button>
+    <button class={workspace.toUpload ? 'primary' : 'secondary'} disabled={busy} onclick={sync}>{t.syncNow}</button>
     <label class="switch">
       <span>{t.autoUpload}</span>
       <input type="checkbox" role="switch" checked={workspace.autoUpload} onchange={(e) => workspace.setAutoUpload(e.currentTarget.checked)} />

@@ -107,8 +107,11 @@ interface GitHubConfig {
   token: string;
   /** the repository's default branch, where the pictures go */
   branch: string;
-  /** the logbook state last copied: its commit, or "local <savedAt>" */
-  mirrored?: string;
+  /**
+   * The logbook state last copied (branch "logbook" and LOGBOOK_XML): its commit, or
+   * "local <savedAt>". Replaces "mirrored", which was set before the XML copy existed.
+   */
+  copied?: string;
   /**
    * The folder on the PC with a clone of the repository; Topside's picture references point
    * into it. Shared by all devices through SETTINGS_FILE in the repository; '' or missing: none.
@@ -136,6 +139,8 @@ export class GitHubSetupError extends Error {
 const LOGBOOK_BRANCH = 'logbook';
 /** Settings all devices share, on the repository's default branch */
 const SETTINGS_FILE = 'topside.json';
+/** The logbook as Subsurface XML, on the default branch: opens in Subsurface Desktop from the clone */
+const LOGBOOK_XML = 'logbook.ssrf';
 
 /**
  * A folder on a PC as written into picture references: forward slashes, no slash at the end, and
@@ -292,6 +297,22 @@ class Workspace {
   });
 
   pendingCount = $derived(this.pending.reduce((n, b) => n + b.drafts.length, 0) + this.edits.length + this.siteEdits.length + this.tripEdits.length);
+
+  /** The stored logbook's state, as the GitHub copy remembers it: its commit, or "local <savedAt>" */
+  private logbookState = $derived(this.commit ?? `local ${this.savedAt}`);
+
+  /** GitHub lacks the copy of the stored logbook or one of its pictures that this device has. */
+  githubBehind = $derived.by(() => {
+    const config = this.github;
+    if (!config || !this.logbook) return false;
+    if (config.copied !== this.logbookState) return true;
+    const repo = this.githubRepo;
+    const referenced = new Set(this.logbook.dives.flatMap((d) => d.pictures.map((p) => pictureKey(p.filename))));
+    return this.media.some((m) => m.onGitHub !== repo && referenced.has(m.filename));
+  });
+
+  /** Something of this device is not uploaded yet: what "Sync" would send. */
+  toUpload = $derived(this.pendingCount > 0 || this.githubBehind);
   label = $derived(this.source ? sourceLabel(this.source) : '');
 
   async load(): Promise<void> {
@@ -879,18 +900,18 @@ class Workspace {
 
   /**
    * Upload the pictures of the synced logbook that are on this device but not in the repository,
-   * and copy the logbook's files to the branch "logbook" when the logbook changed since the last
-   * copy. Never throws: an error is returned with what was done until then.
+   * and copy the logbook when it changed since the last copy: its files to the branch "logbook",
+   * as Subsurface XML to LOGBOOK_XML. Never throws: an error is returned with what was done until then.
    */
   private async syncGitHubNow(): Promise<GitHubResult> {
     const config = this.github;
-    const tree = this.tree;
-    if (!config || !tree || !this.logbook) return { pictures: 0 };
+    const { tree, logbook, commit, logbookState: state } = this;
+    if (!config || !tree || !logbook) return { pictures: 0 };
     const target = this.target(config);
     const repo = `${config.owner}/${config.repo}`;
     let pictures = 0;
     try {
-      const referenced = new Set(this.logbook.dives.flatMap((d) => d.pictures.map((p) => pictureKey(p.filename))));
+      const referenced = new Set(logbook.dives.flatMap((d) => d.pictures.map((p) => pictureKey(p.filename))));
       const todo = this.media.filter((m) => m.onGitHub !== repo && referenced.has(m.filename));
       if (todo.length > 0) {
         const there = (await listBranch(target, config.branch))?.files ?? new Map<string, string>();
@@ -914,12 +935,12 @@ class Workspace {
         }
         if (batch.length > 0) await send();
       }
-      const state = this.commit ?? `local ${this.savedAt}`;
-      if (config.mirrored !== state) {
-        const message = `Copy of the logbook${this.commit ? ` at ${this.commit.slice(0, 12)}` : ''}\n\nCreated by ${agent()}\n`;
+      if (config.copied !== state) {
+        const message = `Copy of the logbook${commit ? ` at ${commit.slice(0, 12)}` : ''}\n\nCreated by ${agent()}\n`;
         await mirrorFiles(target, LOGBOOK_BRANCH, flattenTree(tree), message);
+        await writeTextFile(target, config.branch, LOGBOOK_XML, serializeXml(logbook), message);
         // not if the repository was disconnected or changed meanwhile
-        if (this.github?.owner === config.owner && this.github.repo === config.repo) await this.saveGitHub({ ...this.github, mirrored: state });
+        if (this.github?.owner === config.owner && this.github.repo === config.repo) await this.saveGitHub({ ...this.github, copied: state });
       }
       this.notOnGitHub.clear();
       return { pictures };

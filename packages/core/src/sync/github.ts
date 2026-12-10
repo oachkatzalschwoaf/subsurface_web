@@ -294,12 +294,19 @@ export async function mirrorFiles(
 
 /** Make a branch hold `text` at `path`; commits only when it differs. Returns whether there was a commit. */
 export async function writeTextFile(target: GitHubTarget, branch: string, path: string, text: string, message: string): Promise<boolean> {
-  const id = await blobId(new TextEncoder().encode(text));
+  const data = new TextEncoder().encode(text);
+  const id = await blobId(data);
+  let blob: string | null = null;
   const commit = await commitOnBranch(
     target,
     branch,
     message,
-    (current) => (current.get(path) === id ? [] : [{ path, mode: '100644', type: 'blob', content: text }]),
+    async (current) => {
+      if (current.get(path) === id) return [];
+      // its own request, not inline in the tree: the XML copy of a logbook has megabytes
+      blob ??= (await json<{ sha: string }>(target, 'POST', '/git/blobs', { content: toBase64(data), encoding: 'base64' })).sha;
+      return [{ path, mode: '100644', type: 'blob', sha: blob }];
+    },
     Infinity,
   );
   return commit !== null;

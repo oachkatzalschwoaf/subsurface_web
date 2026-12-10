@@ -312,7 +312,7 @@
         <a class="pill" href="#/map">{t.map}</a>
         <a class="pill" href="#/stats">{t.stats}</a>
         {#if canSync}
-          <button class="pill" disabled={busy || !online} onclick={sync}>{busy ? t.signingIn : t.syncNow}</button>
+          <button class="pill" class:due={workspace.toUpload} disabled={busy || !online} onclick={sync}>{busy ? t.signingIn : t.syncNow}</button>
         {/if}
       </div>
     </section>

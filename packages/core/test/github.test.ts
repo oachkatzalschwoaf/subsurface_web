@@ -139,7 +139,7 @@ describe('GitHub copy of the logbook', () => {
     expect(new TextDecoder().decode((await readFile(t, 'main', 'topside.json'))!)).toBe(settings);
     expect(gh.files('main').has('README.md')).toBe(true);
     expect(await writeTextFile(t, 'main', 'topside.json', settings, 'again')).toBe(false);
-    expect(await writeTextFile(t, 'main', 'topside.json', '{}\n', 'changed')).toBe(true);
-    expect(new TextDecoder().decode(gh.files('main').get('topside.json'))).toBe('{}\n');
+    expect(await writeTextFile(t, 'main', 'topside.json', '{ "site": "Bäckerriff" }\n', 'changed')).toBe(true);
+    expect(new TextDecoder().decode(gh.files('main').get('topside.json'))).toBe('{ "site": "Bäckerriff" }\n');
   });
 });

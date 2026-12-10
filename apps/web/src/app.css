@@ -238,6 +238,13 @@ button,
   white-space: nowrap;
 }
 
+/* something waits for "Sync" */
+.pill.due {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
 button:disabled {
   opacity: 0.6;
   cursor: progress;
