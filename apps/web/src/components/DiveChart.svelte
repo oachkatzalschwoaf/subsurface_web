@@ -1,31 +1,71 @@
+<script module lang="ts">
+  /** Numbers the charts, for ids that are unique on the page */
+  let charts = 0;
+</script>
+
 <script lang="ts">
   /**
    * Dive profile as small multiples on one time axis: depth (main), water temperature and heart
    * rate. One y-axis per panel; a shared crosshair shows all values at the pointer's time.
+   * Pictures taken during the dive sit as thumbnails above the profile, as in Subsurface. Zoom
+   * with the mouse wheel or two fingers; drag with the mouse (or two fingers) to move along.
    */
-  import type { Dive } from '@topside/core';
+  import { pictureKey, type Dive, type Picture } from '@topside/core';
   import { downsample, nearest, niceStep, profile, type Point } from '../lib/dive-data.ts';
   import { locale, t } from '../lib/i18n.ts';
 
-  let { dive }: { dive: Dive } = $props();
+  let {
+    dive,
+    previews = {},
+    onPicture,
+  }: {
+    dive: Dive;
+    /** Object URLs of picture previews, by picture key */
+    previews?: Record<string, string>;
+    /** Open a picture (tapped in the profile) */
+    onPicture?: ((picture: Picture) => void) | undefined;
+  } = $props();
 
   let width = $state(640);
   let hover = $state<number | null>(null);
+  let hit = $state<SVGRectElement>();
 
   const LEFT = 44;
   const RIGHT = 12;
   const GAP = 28;
   const DEPTH_H = 220;
   const SMALL_H = 72;
+  /** Shortest time span shown when zoomed in, seconds */
+  const MIN_SPAN = 120;
+  const THUMB = 34;
+  const clipId = `chart-clip-${++charts}`;
 
   const all = $derived(profile(dive));
-  const pts = $derived(downsample(all, Math.max(200, Math.round(width * 1.5))));
   const maxT = $derived(Math.max(all.at(-1)?.t ?? 1, 1));
   const maxD = $derived(Math.max(...all.map((p) => p.depth), 1));
   const temps = $derived(all.filter((p) => p.temp !== null).map((p) => p.temp!));
   const hrs = $derived(all.filter((p) => p.hr !== null).map((p) => p.hr!));
   const hasTemp = $derived(temps.length > 1);
   const hasHr = $derived(hrs.length > 1);
+
+  /** The time range shown, seconds; kept with its dive, so another dive starts with the whole profile */
+  // raw: a deep $state would hold a proxy of the dive, which never equals the prop
+  let zoom = $state.raw<{ dive: Dive; from: number; to: number } | null>(null);
+  const from = $derived(zoom?.dive === dive ? zoom.from : 0);
+  const to = $derived(zoom?.dive === dive ? zoom.to : maxT);
+  const zoomed = $derived(from > 0 || to < maxT);
+
+  /** The points in view, plus one on each side so the lines reach the edges */
+  const visible = $derived.by(() => {
+    if (!zoomed) return all;
+    let a = nearest(all, from);
+    if (all[a]!.t > from && a > 0) a--;
+    let b = nearest(all, to);
+    if (all[b]!.t < to && b < all.length - 1) b++;
+    return all.slice(a, b + 1);
+  });
+  const pts = $derived(downsample(visible, Math.max(200, Math.round(width * 1.5))));
+  const inView = (s: number) => s >= from && s <= to;
 
   const events = $derived(
     (dive.computers[0]?.events ?? []).filter((e) => !/^Alert (timed out|dismissed)$/.test(e.name)),
@@ -39,7 +79,7 @@
   const axisY = $derived((hasHr ? hrTop + SMALL_H : hasTemp ? tempTop + SMALL_H : depthTop + DEPTH_H) + 4);
   const height = $derived(axisY + 34);
 
-  const x = (s: number) => LEFT + (s / maxT) * plotW;
+  const x = (s: number) => LEFT + ((s - from) / (to - from || 1)) * plotW;
   const yDepth = (m: number) => depthTop + (m / (maxD * 1.08)) * DEPTH_H;
 
   function range(values: number[], pad: number): [number, number] {
@@ -67,7 +107,7 @@
   }
 
   const depthLine = $derived(line(pts, (p) => p.depth, yDepth));
-  const depthArea = $derived(depthLine ? `${depthLine}L${x(pts.at(-1)!.t).toFixed(1)},${depthTop}L${LEFT},${depthTop}Z` : '');
+  const depthArea = $derived(depthLine ? `${depthLine}L${x(pts.at(-1)!.t).toFixed(1)},${depthTop}L${x(pts[0]!.t).toFixed(1)},${depthTop}Z` : '');
   const tempLine = $derived(hasTemp ? line(pts, (p) => p.temp, (v) => ySmall(v, tempRange, tempTop)) : '');
   const hrLine = $derived(hasHr ? line(pts, (p) => p.hr, (v) => ySmall(v, hrRange, hrTop)) : '');
 
@@ -78,10 +118,10 @@
     return out;
   });
   const timeTicks = $derived.by(() => {
-    const step = niceStep(maxT / 60, Math.max(4, Math.floor(plotW / 55)));
+    const step = niceStep((to - from) / 60, Math.max(4, Math.floor(plotW / 55)));
     const out: number[] = [];
     // count in steps, not by adding: 0.1 + 0.2 is 0.30000000000000004
-    for (let i = 0; i * step * 60 <= maxT; i++) out.push(Number((i * step).toFixed(6)));
+    for (let i = Math.ceil(from / 60 / step - 1e-9); i * step * 60 <= to + 1e-6; i++) out.push(Number((i * step).toFixed(6)));
     return out;
   });
 
@@ -93,20 +133,140 @@
   }
 
   /**
-   * Touch: the values show while the finger is on the chart (drag to scrub) and disappear on
-   * release, so the whole profile is visible again. Mouse: they follow the pointer.
+   * Pictures taken during the dive (Subsurface leaves out those before and after it too), above
+   * the profile at their moment; one close to the one before is put a little lower, so both show.
+   */
+  const marks = $derived.by(() => {
+    const out: { picture: Picture; key: string; at: number; left: number; top: number; depthY: number }[] = [];
+    const sorted = dive.pictures.filter((p) => p.offset >= 0 && p.offset <= maxT && inView(p.offset)).sort((a, b) => a.offset - b.offset);
+    for (const picture of sorted) {
+      const at = x(picture.offset);
+      const depthY = yDepth(depthAt(picture.offset));
+      const left = Math.min(Math.max(at - THUMB / 2, LEFT), LEFT + plotW - THUMB);
+      let top = Math.max(depthY - THUMB - 12, depthTop + 2);
+      const before = out.at(-1);
+      if (before && left - before.left < THUMB * 0.8) top = Math.min(before.top + 8, depthTop + DEPTH_H - THUMB);
+      out.push({ picture, key: pictureKey(picture.filename), at, left, top, depthY });
+    }
+    return out;
+  });
+  const pictureLabel = (p: Picture) => `${p.filename.split('/').pop() ?? p.filename}, ${t.pictureAt(Math.round(p.offset / 60))}`;
+
+  function openByKey(e: KeyboardEvent, picture: Picture) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    onPicture?.(picture);
+  }
+
+  // ---- Pointer: values, zoom and moving along -------------------------------------------------
+
+  /** Show `span` seconds with time `at` at `frac` of the width (0 = left edge). */
+  function zoomAt(at: number, frac: number, span: number) {
+    const s = Math.min(Math.max(span, Math.min(MIN_SPAN, maxT)), maxT);
+    const start = Math.min(Math.max(at - frac * s, 0), maxT - s);
+    zoom = start <= 0 && s >= maxT ? null : { dive, from: start, to: start + s };
+  }
+
+  function fraction(clientX: number): number {
+    const rect = hit!.getBoundingClientRect();
+    return Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
+  }
+
+  function onPointer(e: PointerEvent) {
+    const s = from + fraction(e.clientX) * (to - from);
+    hover = all.length ? nearest(all, s) : null;
+  }
+
+  /**
+   * Touch: the values show while one finger is on the chart (drag to scrub) and disappear on
+   * release, so the whole profile is visible again. Two fingers zoom and move along. Mouse: the
+   * values follow the pointer; dragging moves a zoomed profile along.
    */
   let touching = false;
+  const fingers = new Map<number, number>();
+  let pinch: { distance: number; at: number; span: number } | null = null;
+  let drag: { x: number; from: number } | null = null;
+
   function endTouch() {
     touching = false;
     hover = null;
   }
 
-  function onPointer(e: PointerEvent) {
-    const rect = (e.currentTarget as SVGRectElement).getBoundingClientRect();
-    const s = ((e.clientX - rect.left) / rect.width) * maxT;
-    hover = all.length ? nearest(all, Math.min(Math.max(s, 0), maxT)) : null;
+  function fingerSpan(): { distance: number; center: number } {
+    const [a = 0, b = 0] = [...fingers.values()];
+    return { distance: Math.max(Math.abs(a - b), 40), center: (a + b) / 2 };
   }
+
+  function down(e: PointerEvent) {
+    if (e.pointerType === 'mouse') {
+      if (e.button !== 0) return;
+      if (zoomed) {
+        drag = { x: e.clientX, from };
+        hit!.setPointerCapture(e.pointerId);
+        hover = null;
+      }
+      return;
+    }
+    fingers.set(e.pointerId, e.clientX);
+    if (fingers.size === 2) {
+      const { distance, center } = fingerSpan();
+      pinch = { distance, at: from + fraction(center) * (to - from), span: to - from };
+      endTouch();
+    } else if (fingers.size === 1) {
+      touching = true;
+      onPointer(e);
+    }
+  }
+
+  function move(e: PointerEvent) {
+    if (e.pointerType === 'mouse') {
+      if (drag) {
+        const span = to - from;
+        const rect = hit!.getBoundingClientRect();
+        zoomAt(drag.from - ((e.clientX - drag.x) / rect.width) * span, 0, span);
+      } else onPointer(e);
+      return;
+    }
+    if (!fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, e.clientX);
+    if (pinch && fingers.size >= 2) {
+      const { distance, center } = fingerSpan();
+      zoomAt(pinch.at, fraction(center), pinch.span * (pinch.distance / distance));
+    } else if (touching) onPointer(e);
+  }
+
+  function up(e: PointerEvent) {
+    if (e.pointerType === 'mouse') {
+      drag = null;
+      return;
+    }
+    fingers.delete(e.pointerId);
+    // the finger left after zooming does not scrub
+    if (pinch) {
+      if (fingers.size === 0) pinch = null;
+      return;
+    }
+    endTouch();
+  }
+
+  /** Mouse wheel (and two-finger pinch on a touchpad): zoom at the pointer. At a limit the page scrolls. */
+  function wheel(e: WheelEvent) {
+    const span = to - from;
+    const next = Math.min(Math.max(span * Math.exp((e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY) * 0.002), Math.min(MIN_SPAN, maxT)), maxT);
+    if (Math.abs(next - span) < 0.5) return;
+    e.preventDefault();
+    const frac = fraction(e.clientX);
+    zoomAt(from + frac * span, frac, next);
+    hover = null;
+  }
+
+  // not as an attribute: the handler must not be passive, or it cannot keep the page from scrolling
+  $effect(() => {
+    const el = hit;
+    if (!el) return;
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  });
 
   const hp = $derived(hover !== null ? all[hover] : undefined);
   const hoverEvents = $derived(hp ? events.filter((e) => Math.abs(e.time - hp.t) <= 6) : []);
@@ -117,31 +277,38 @@
   <p class="hint">{t.noProfile}</p>
 {:else}
   <div class="chart" bind:clientWidth={width}>
-    <svg {width} {height} role="img" aria-label={`${t.chartDepth}: max ${one.format(maxD)} m`}>
+    <svg {width} {height} role="group" aria-label={`${t.chartDepth}: max ${one.format(maxD)} m`}>
+      <defs>
+        <clipPath id={clipId}><rect x={LEFT} y="0" width={plotW} height={axisY} /></clipPath>
+      </defs>
       <!-- depth panel -->
       <text class="title" x={LEFT} y="12">{t.chartDepth}</text>
       {#each depthTicks as v}
         <line class="grid" x1={LEFT} x2={LEFT + plotW} y1={yDepth(v)} y2={yDepth(v)} />
         <text class="tick" x={LEFT - 6} y={yDepth(v) + 4} text-anchor="end">{v}</text>
       {/each}
-      <path class="depth-area" d={depthArea} />
-      <path class="depth-line" d={depthLine} />
-      {#each events as e}
-        {@const ex = x(e.time)}
-        {@const ey = yDepth(depthAt(e.time))}
-        {#if e.flags >= 8}
-          <path class="event warn" d={`M${ex},${ey - 13} l7,12 h-14 z`} />
-        {:else}
-          <circle class="event info" cx={ex} cy={ey - 7} r="4" />
-        {/if}
-      {/each}
+      <g clip-path={`url(#${clipId})`}>
+        <path class="depth-area" d={depthArea} />
+        <path class="depth-line" d={depthLine} />
+        {#each events as e}
+          {#if inView(e.time)}
+            {@const ex = x(e.time)}
+            {@const ey = yDepth(depthAt(e.time))}
+            {#if e.flags >= 8}
+              <path class="event warn" d={`M${ex},${ey - 13} l7,12 h-14 z`} />
+            {:else}
+              <circle class="event info" cx={ex} cy={ey - 7} r="4" />
+            {/if}
+          {/if}
+        {/each}
+      </g>
 
       {#if hasTemp}
         <text class="title" x={LEFT} y={tempTop - 8}>{t.chartTemp}</text>
         <line class="grid" x1={LEFT} x2={LEFT + plotW} y1={tempTop + SMALL_H} y2={tempTop + SMALL_H} />
         <text class="tick" x={LEFT - 6} y={tempTop + 8} text-anchor="end">{one.format(tempRange[1]!)}</text>
         <text class="tick" x={LEFT - 6} y={tempTop + SMALL_H} text-anchor="end">{one.format(tempRange[0]!)}</text>
-        <path class="temp-line" d={tempLine} />
+        <path class="temp-line" d={tempLine} clip-path={`url(#${clipId})`} />
       {/if}
 
       {#if hasHr}
@@ -149,12 +316,12 @@
         <line class="grid" x1={LEFT} x2={LEFT + plotW} y1={hrTop + SMALL_H} y2={hrTop + SMALL_H} />
         <text class="tick" x={LEFT - 6} y={hrTop + 8} text-anchor="end">{Math.round(hrRange[1]!)}</text>
         <text class="tick" x={LEFT - 6} y={hrTop + SMALL_H} text-anchor="end">{Math.round(hrRange[0]!)}</text>
-        <path class="hr-line" d={hrLine} />
+        <path class="hr-line" d={hrLine} clip-path={`url(#${clipId})`} />
       {/if}
 
       <!-- shared time axis -->
       {#each timeTicks as m}
-        <text class="tick" x={x(m * 60)} y={axisY + 14} text-anchor="middle">{m}</text>
+        <text class="tick" x={x(m * 60)} y={axisY + 14} text-anchor="middle">{one.format(m)}</text>
       {/each}
       <text class="tick" x={LEFT + plotW} y={axisY + 30} text-anchor="end">{t.chartTime}</text>
 
@@ -164,22 +331,51 @@
       {/if}
 
       <rect
+        bind:this={hit}
         class="hit"
+        class:movable={zoomed}
         x={LEFT}
         y="0"
         width={plotW}
         height={axisY}
         role="presentation"
-        onpointermove={(e) => (e.pointerType === 'mouse' || touching) && onPointer(e)}
-        onpointerdown={(e) => {
-          touching = e.pointerType !== 'mouse';
-          onPointer(e);
+        onpointermove={move}
+        onpointerdown={down}
+        onpointerup={up}
+        onpointercancel={(e) => {
+          up(e);
+          endTouch();
         }}
-        onpointerup={(e) => e.pointerType !== 'mouse' && endTouch()}
-        onpointercancel={endTouch}
-        onpointerleave={(e) => e.pointerType === 'mouse' && (hover = null)}
+        onpointerleave={(e) => e.pointerType === 'mouse' && !drag && (hover = null)}
+        ondblclick={() => (zoom = null)}
       />
+
+      <!-- above the hit area, so they can be tapped -->
+      {#each marks as m}
+        <g
+          class="picture"
+          role="button"
+          tabindex="0"
+          aria-label={pictureLabel(m.picture)}
+          onclick={() => onPicture?.(m.picture)}
+          onkeydown={(e) => openByKey(e, m.picture)}
+        >
+          <line class="stem" x1={m.at} x2={m.at} y1={m.top + THUMB} y2={m.depthY} />
+          {#if previews[m.key]}
+            <image href={previews[m.key]} x={m.left} y={m.top} width={THUMB} height={THUMB} preserveAspectRatio="xMidYMid slice" />
+          {:else}
+            <rect class="placeholder" x={m.left} y={m.top} width={THUMB} height={THUMB} />
+            <circle class="lens" cx={m.left + THUMB / 2} cy={m.top + THUMB / 2} r={THUMB / 5} />
+          {/if}
+          <rect class="frame" x={m.left} y={m.top} width={THUMB} height={THUMB} />
+          <title>{pictureLabel(m.picture)}</title>
+        </g>
+      {/each}
     </svg>
+
+    {#if zoomed}
+      <button class="pill whole" onclick={() => (zoom = null)}>{t.chartWhole}</button>
+    {/if}
 
     {#if hp}
       <div class="tip" style:left={`${tipLeft}px`}>
@@ -265,6 +461,48 @@
     fill: transparent;
     touch-action: pan-y;
     cursor: crosshair;
+  }
+  .hit.movable {
+    cursor: grab;
+  }
+  .hit.movable:active {
+    cursor: grabbing;
+  }
+  .picture {
+    cursor: pointer;
+    outline: none;
+  }
+  .picture .stem {
+    stroke: var(--muted);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
+  }
+  .picture .placeholder {
+    fill: var(--bg);
+  }
+  .picture .lens {
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 2;
+  }
+  .picture .frame {
+    fill: none;
+    stroke: var(--card);
+    stroke-width: 2;
+  }
+  .picture:hover .frame,
+  .picture:focus-visible .frame {
+    stroke: var(--accent);
+  }
+  /* in the title row, above the plot */
+  .whole {
+    position: absolute;
+    top: -4px;
+    right: 0;
+    min-height: 26px;
+    padding: 2px 12px;
+    font-size: 0.8rem;
+    background: var(--card);
   }
   .tip {
     position: absolute;

@@ -137,7 +137,10 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
   `sideEffects: false` so the bundler can leave the sync code out. The share editor, map and
   statistics pages are loaded with `import()` as well.
 - `components/` — `DiveChart` draws depth/temperature/heart rate as separate panels on one time
-  axis (no dual axes). `DetailsFields` is the one form for new dives, notes and edits. Routing is
+  axis (no dual axes), pictures taken during the dive as thumbnails above the profile (previews
+  and the viewer come from `DivePictures` via `bind:previews` / `bind:this`), and zooms (wheel,
+  two fingers) and pans (mouse drag, two fingers); one finger still scrubs. The zoom is kept with
+  its dive in `$state.raw` (a deep `$state` would hold a proxy that never equals the prop). `DetailsFields` is the one form for new dives, notes and edits. Routing is
   hash-based (`#/dive/<when>`, `#/edit/<when>`, `#/share/<when>`, `#/site/<uuid>`,
   `#/trip/<first when>`, `#/stats`, `#/map`); from 900 px width the log shows list and dive side by
   side. `MapPage` loads Leaflet on demand and shows one flag per dive site with a position (dives

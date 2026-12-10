@@ -23,6 +23,10 @@
     onChange?: ((change: () => Promise<void>) => Promise<boolean>) | undefined;
   } = $props();
 
+  /** The picture list, whose previews and full-screen view the profile's thumbnails use */
+  let pictures = $state<DivePictures>();
+  let previews = $state<Record<string, string>>({});
+
   const site = $derived(logbook.sites.find((s) => s.uuid === dive.siteUuid) ?? null);
   const mapUrl = (l: Location) => {
     const lat = (l.lat / 1e6).toFixed(6);
@@ -75,7 +79,7 @@
 </section>
 
 <section class="card">
-  <DiveChart {dive} />
+  <DiveChart {dive} {previews} onPicture={(p) => pictures?.show(p)} />
 </section>
 
 <div class="info">
@@ -125,7 +129,7 @@
 {/if}
 </div>
 
-<DivePictures {dive} {onChange} />
+<DivePictures bind:this={pictures} bind:previews {dive} {onChange} />
 
 {#if dive.notes}
   <section class="card">

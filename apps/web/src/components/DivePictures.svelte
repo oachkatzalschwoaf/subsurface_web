@@ -12,15 +12,16 @@
   let {
     dive,
     onChange,
+    previews = $bindable({}),
   }: {
     dive: Dive;
     /** Saves a change and uploads it when possible; missing = read-only */
     onChange?: ((change: () => Promise<void>) => Promise<boolean>) | undefined;
+    /** Object URLs of the previews, by picture key (pictureKey); bound for the profile's thumbnails */
+    previews?: Record<string, string>;
   } = $props();
 
   let input = $state<HTMLInputElement>();
-  /** Object URLs of the previews, by picture key (pictureKey) */
-  let previews = $state<Record<string, string>>({});
   let open = $state<{ picture: Picture; url: string | null } | null>(null);
 
   const stored = $derived(new Set(workspace.media.map((m) => m.filename)));
@@ -67,7 +68,8 @@
   };
   const shortName = (filename: string) => filename.split('/').pop() ?? filename;
 
-  async function show(picture: Picture) {
+  /** Open the full-screen view; also used by the profile's thumbnails. */
+  export async function show(picture: Picture) {
     const key = pictureKey(picture.filename);
     if (!stored.has(key)) await workspace.fetchPicture(key, dive.when);
     const blob = await workspace.mediaBlob(key);
