@@ -55,9 +55,13 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// ignoreVary everywhere: servers answer with "Vary: User-Agent" or "Vary: Origin", and the headers
+// of a page's requests differ from those of addAll() above, so nothing would be found offline. Each
+// file has only one version in a cache anyway.
+
 /** The cached copy of a page; the app's start page for anything else. */
 const cachedPage = (request) =>
-  caches.match(request, { ignoreSearch: true }).then((hit) => hit || caches.match(new URL('./', self.registration.scope)));
+  caches.match(request, { ignoreSearch: true, ignoreVary: true }).then((hit) => hit || caches.match(new URL('./', self.registration.scope), { ignoreVary: true }));
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
@@ -82,7 +86,7 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
-  event.respondWith(caches.match(request).then((hit) => hit || fetch(request)));
+  event.respondWith(caches.match(request, { ignoreVary: true }).then((hit) => hit || fetch(request)));
 });
 `;
 }
