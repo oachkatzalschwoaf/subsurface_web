@@ -15,7 +15,6 @@ import {
   clashingPictureNames,
   commitMessageForChanges,
   editableCopy,
-  exifDate,
   mergeEdits,
   pictureFileName,
   pictureKey,
@@ -666,13 +665,12 @@ class Workspace {
     const added: MediaItem[] = [];
     const pictures = [];
     for (const file of files) {
-      const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
       // "Topside/<date time site>/<name>": the key on this device and the path on GitHub
       const key = pictureFileName(logbook, dive, file.name, taken);
       taken.add(key.toLowerCase());
       await storeMedia(key, file);
       added.push({ filename: key, diveWhen: dive.when, type: file.type, size: file.size, addedAt: Date.now() });
-      pictures.push({ offset: pictureOffset(dive, takenAt(file, exifDate(head))), filename: folder ? `${folder}/${key}` : key, location: null });
+      pictures.push({ offset: pictureOffset(dive, await takenAt(file)), filename: folder ? `${folder}/${key}` : key, location: null });
     }
     const media = [...this.media, ...added];
     await this.setMedia(media);

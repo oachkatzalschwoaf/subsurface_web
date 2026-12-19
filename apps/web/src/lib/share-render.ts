@@ -107,18 +107,39 @@ export const GRAPH_FULL_WIDTH = 1 - 2 * MARGIN;
 
 export const statBlock = (id: string): BlockId => `stat:${id}`;
 
+/** Rows of three numbers (four on landscape formats, fewer with large text); `statH` is 0–1 of the height. */
+function statGrid([W, H]: [number, number], fontScale: number): { perRow: number; statW: number; statH: number } {
+  const perRow = Math.max(1, Math.round((W > H * 1.2 ? 4 : 3) / Math.max(fontScale, 1)));
+  return { perRow, statW: GRAPH_FULL_WIDTH / perRow, statH: (150 * (Math.min(W, H) / 1080) * fontScale) / H };
+}
+
 /**
- * Where the blocks go in a template, for the chosen numbers and the canvas size. Numbers are laid
- * out in rows of three (four on landscape formats, fewer with large text); each can be moved on
- * its own afterwards.
+ * A place for one more number among blocks moved by hand: `wanted`, else the nearest one in the
+ * columns of the templates that keeps clear of the `taken` blocks; `wanted` if the image is full.
+ */
+export function freePlace(wanted: Box, taken: readonly Box[], size: [number, number], fontScale = 1): Box {
+  const { perRow, statW, statH } = statGrid(size, fontScale);
+  const places: Box[] = [];
+  const step = statH / 4;
+  for (let n = -Math.floor(wanted.y / step); wanted.y + n * step + statH <= 0.95; n++) {
+    for (let col = 0; col < perRow; col++) places.push({ x: MARGIN + col * statW, y: wanted.y + n * step, w: statW * 0.9, h: statH * 0.85 });
+  }
+  const distance = (p: Box) => Math.abs(p.x - wanted.x) * size[0] + Math.abs(p.y - wanted.y) * size[1];
+  const free = places
+    .filter((p) => !taken.some((b) => p.x < b.x + b.w && b.x < p.x + p.w && p.y < b.y + b.h && b.y < p.y + p.h))
+    .sort((a, b) => distance(a) - distance(b))[0];
+  return free ?? { ...wanted, w: statW * 0.9, h: statH * 0.85 };
+}
+
+/**
+ * Where the blocks go in a template, for the chosen numbers and the canvas size; each number can
+ * be moved on its own afterwards.
  */
 export function templateLayout(name: TemplateId, statIds: readonly string[], [W, H]: [number, number], fontScale = 1): Layout {
-  const u = Math.min(W, H) / 1080;
   const pad = MARGIN;
-  const perRow = Math.max(1, Math.round((W > H * 1.2 ? 4 : 3) / Math.max(fontScale, 1)));
+  const { perRow, statH } = statGrid([W, H], fontScale);
   const rows = Math.max(1, Math.ceil(statIds.length / perRow));
-  const titleH = (110 * u * fontScale) / H;
-  const statH = (150 * u * fontScale) / H;
+  const titleH = (110 * (Math.min(W, H) / 1080) * fontScale) / H;
   const [titleY, statsY, graph] =
     name === 'minimal'
       ? [0.5, 0.5 + titleH + 0.06, { x: pad, y: 0.08, w: 1 - 2 * pad, h: 0.2 }]
@@ -141,12 +162,14 @@ export interface GraphOptions {
   /** horizontal depth lines with labels */
   grid: boolean;
   maxMarker: boolean;
+  /** the moment of the photo (ShareContent.photo) */
+  photoMarker: boolean;
   temp: boolean;
   hr: boolean;
 }
 
-/** Symbols in front of the numbers. */
-export type IconId = 'depth' | 'meanDepth' | 'time' | 'heart' | 'temp' | 'pressure' | 'tank' | 'bubbles';
+/** Symbols in front of the numbers; 'camera' marks the photo in the profile. */
+export type IconId = 'depth' | 'meanDepth' | 'time' | 'heart' | 'temp' | 'pressure' | 'tank' | 'bubbles' | 'camera';
 
 /**
  * The symbols as SVG path data on a 24 × 24 grid, drawn as round-ended lines, with the left and
@@ -176,6 +199,11 @@ const ICONS: Record<IconId, { path: string; left: number; right: number }> = {
     left: 4.5,
     right: 19.5,
   },
+  camera: {
+    path: 'M3 8.5A1.5 1.5 0 0 1 4.5 7H7.5L9.5 4H14.5L16.5 7H19.5A1.5 1.5 0 0 1 21 8.5V18.5A1.5 1.5 0 0 1 19.5 20H4.5A1.5 1.5 0 0 1 3 18.5ZM15.5 13.2A3.5 3.5 0 1 1 8.5 13.2A3.5 3.5 0 1 1 15.5 13.2Z',
+    left: 3,
+    right: 21,
+  },
 };
 const iconCache = new Map<IconId, Path2D>();
 
@@ -200,6 +228,8 @@ function drawIcon(ctx: CanvasRenderingContext2D, icon: IconId, x: number, top: n
 
 export interface ShareContent {
   points: Point[];
+  /** the profile at the moment the background photo was taken; null if not during the dive */
+  photo: Point | null;
   title: string;
   subtitle: string;
   stats: { id: string; label: string; value: string; icon?: IconId }[];
@@ -399,6 +429,44 @@ function drawBackground(ctx: CanvasRenderingContext2D, W: number, H: number, sty
 }
 
 /**
+ * Marks the moment of the photo on the profile line: a ring, and a camera above it. The camera
+ * moves above the label of the greatest depth if that is in the way, and below the ring where the
+ * profile is too shallow for it.
+ */
+function drawPhotoMarker(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  area: { left: number; top: number; right: number },
+  label: Rect | null,
+  theme: Theme,
+  u: number,
+  k: number,
+): void {
+  const dot = (radius: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  dot(17 * u, theme.text);
+  const { shadowBlur } = ctx;
+  ctx.shadowBlur = 0;
+  dot(9 * u, theme.ocean[1]);
+  ctx.shadowBlur = shadowBlur;
+
+  const size = 34 * k;
+  const w = iconWidth('camera', size);
+  const left = Math.min(Math.max(x - w / 2, area.left), area.right - w);
+  const onLabel = (top: number) => label !== null && left < label.x + label.w && left + w > label.x && top < label.y + label.h && top + size > label.y;
+  let top = y - 28 * u - size;
+  if (label && onLabel(top)) top = label.y - 14 * u - size;
+  const below = y + 28 * u;
+  if (top < area.top && !onLabel(below)) top = below;
+  drawIcon(ctx, 'camera', left, top, size, theme.text);
+}
+
+/**
  * Depth profile in the upper part of the box; temperature and heart rate, if chosen, as thin
  * bands below it, each with its own min–max label (no shared axis). `u` scales lines, `k` text.
  */
@@ -473,6 +541,8 @@ function drawGraph(ctx: CanvasRenderingContext2D, r: Rect, content: ShareContent
   ctx.lineCap = 'round';
   ctx.stroke(path);
 
+  /** where the label of the greatest depth was drawn */
+  let maxLabel: Rect | null = null;
   if (options.maxMarker) {
     const deepest = pts.reduce((a, b) => (b.depth > a.depth ? b : a));
     const dx = px(deepest.t);
@@ -488,8 +558,12 @@ function drawGraph(ctx: CanvasRenderingContext2D, r: Rect, content: ShareContent
     // image ends there
     const below = dy + 52 * k;
     const above = bands.length > 0 || below > ctx.canvas.height - 8 * u;
-    ctx.fillText(label, Math.min(Math.max(dx - w / 2, left), left + width - w), above ? dy - 26 * u : below);
+    const labelX = Math.min(Math.max(dx - w / 2, left), left + width - w);
+    const baseline = above ? dy - 26 * u : below;
+    ctx.fillText(label, labelX, baseline);
+    maxLabel = { x: labelX, y: baseline - 26 * k, w, h: 26 * k };
   }
+  if (options.photoMarker && content.photo) drawPhotoMarker(ctx, px(content.photo.t), py(content.photo.depth), { left, top: r.y, right: left + width }, maxLabel, theme, u, k);
   ctx.shadowBlur = 0;
 
   let top = r.y + depthH + bandGap;

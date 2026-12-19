@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addPicture,
   applyEdit,
   clashingPictureNames,
   exifDate,
   flattenTree,
   mergeEdits,
+  momentInDive,
   parseLogbook,
   pictureFileName,
   pictureKey,
   pictureOffset,
+  pictureTime,
   placePictures,
   renamePictures,
   safeFileName,
@@ -81,6 +84,32 @@ describe('picture names and offsets', () => {
     expect(pictureOffset(dive, WHEN1 - 1800)).toBe(-1800);
     expect(pictureOffset(dive, WHEN1 + 2 * 86400)).toBe(0);
     expect(pictureOffset(dive, null)).toBe(0);
+  });
+
+  it('knows when a picture was taken, but not for pictures without a time', () => {
+    const dive = load().dives.find((d) => d.when === WHEN1)!;
+    const untimed = ['a', 'b', 'c'].map((filename) => ({ offset: pictureOffset(dive, null), filename, location: null }));
+    for (const p of [...untimed, { offset: 600, filename: 'd', location: null }, { offset: -1800, filename: 'e', location: null }]) addPicture(dive, p);
+    expect(dive.pictures.map((p) => [p.filename, pictureTime(dive, p)])).toEqual([
+      ['e', WHEN1 - 1800],
+      ['a', null],
+      ['b', null],
+      ['c', null],
+      ['d', WHEN1 + 600],
+    ]);
+  });
+
+  it('finds the moment in the profile, and none outside of it', () => {
+    const dive = load().dives.find((d) => d.when === WHEN1)!;
+    const end = dive.computers[0]!.samples.at(-1)!.time;
+    expect(end).toBeGreaterThan(0);
+    expect(momentInDive(dive, WHEN1)).toBe(0);
+    expect(momentInDive(dive, WHEN1 + end)).toBe(end);
+    expect(momentInDive(dive, WHEN1 + end + 1)).toBeNull();
+    expect(momentInDive(dive, WHEN1 - 1)).toBeNull();
+    expect(momentInDive(dive, null)).toBeNull();
+    dive.computers[0]!.samples = [];
+    expect(momentInDive(dive, WHEN1)).toBeNull();
   });
 });
 

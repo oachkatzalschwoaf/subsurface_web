@@ -9,16 +9,18 @@
   import '@fontsource/kanit/latin-800.css';
   import '@fontsource/pacifico/latin-400.css';
   import '@fontsource/righteous/latin-400.css';
-  import { pictureKey, sacRate, toTm, type Dive, type Logbook } from '@topside/core';
+  import { momentInDive, pictureKey, pictureTime, sacRate, toTm, type Dive, type Logbook } from '@topside/core';
   import { onDestroy } from 'svelte';
   import { APP_NAME } from '../lib/brand.ts';
-  import { downsample, profile, summary } from '../lib/dive-data.ts';
+  import { downsample, pointAt, profile, summary } from '../lib/dive-data.ts';
   import { formatDate } from '../lib/format.ts';
   import { locale, t } from '../lib/i18n.ts';
+  import { takenAt } from '../lib/media.ts';
   import { workspace } from '../lib/workspace.svelte.ts';
   import {
     canvasSize,
     FONTS,
+    freePlace,
     GRAPH_FULL_WIDTH,
     loadFont,
     renderShare,
@@ -83,17 +85,20 @@
     showSite: true,
     showDate: true,
     showTime: false,
-    graph: { show: true, grid: true, maxMarker: true, temp: false, hr: false },
+    graph: { show: true, grid: true, maxMarker: true, photoMarker: true, temp: false, hr: false },
     graphWidth: 1,
     layout: templateLayout('classic', defaultStats, canvasSize('portrait', null)),
     template: 'classic',
   };
+  /** the remembered layout was made for a photo, its format and its numbers */
+  let hadPhoto = false;
   function loadSettings(): Settings {
     try {
       const saved = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') as (Partial<Settings> & { columns?: number }) | null;
       if (!saved) return structuredClone(defaults);
       const merged: Settings & { columns?: number } = { ...structuredClone(defaults), ...saved, graph: { ...defaults.graph, ...saved.graph } };
       // A photo is not stored; fall back until one is chosen again.
+      hadPhoto = merged.background === 'photo' || merged.format === 'photo';
       if (merged.background === 'photo') merged.background = 'ocean';
       if (merged.format === 'photo') merged.format = 'portrait';
       if (!(merged.font in FONTS)) merged.font = defaults.font;
@@ -129,12 +134,32 @@
   });
 
   let photo = $state.raw<ImageBitmap | null>(null);
+  /** when the photo was taken, local time like Dive.when; null if unknown */
+  let photoTaken = $state<number | null>(null);
   let canvas = $state<HTMLCanvasElement>();
   let rects = $state.raw<Record<BlockId, Rect> | null>(null);
   /** Choices that move every block, so they re-apply the template unless blocks were moved by hand. */
   function relayout() {
-    if (s.template === 'custom') return;
-    const layout = templateLayout(s.template, s.stats, canvasSize(s.format, photo), s.fontScale);
+    // only numbers that are shown take up room: not every dive, or photo, has all of them
+    const ids = s.stats.filter((id) => available.some((a) => a.id === id));
+    const layout = templateLayout(s.template === 'custom' ? 'classic' : s.template, ids, canvasSize(s.format, photo), s.fontScale);
+    if (s.template === 'custom') {
+      // A number added after moving blocks by hand goes where the classic layout would put it, or
+      // next to that when another block is there. Text keeps its size in pixels in every format.
+      const taken = Object.entries(rects ?? {}).flatMap(([id, r]) => {
+        const box = s.layout[id];
+        if (!box) return [];
+        // the label of the greatest depth stands below the profile
+        return [id === 'graph' ? { ...box, h: box.h + 60 / H } : { ...box, w: r.w / W, h: r.h / H }];
+      });
+      for (const id of ids.map(statBlock)) {
+        if (s.layout[id]) continue;
+        const place = freePlace(layout[id]!, taken, [W, H], s.fontScale);
+        taken.push(place);
+        s.layout[id] = { x: place.x, y: place.y, w: 0, h: 0 };
+      }
+      return;
+    }
     if (layout.graph) layout.graph.w = GRAPH_FULL_WIDTH * s.graphWidth;
     s.layout = layout;
   }
@@ -147,7 +172,17 @@
   // ---- Content ------------------------------------------------------------------------------
   const info = $derived(summary(logbook, dive));
   const allPoints = $derived(profile(dive));
-  const points = $derived(downsample(allPoints, 400));
+  /** The profile at the moment the photo in the background was taken; null if not during the dive. */
+  const photoPoint = $derived.by(() => {
+    const seconds = s.background === 'photo' && photo ? momentInDive(dive, photoTaken) : null;
+    return seconds === null ? null : pointAt(allPoints, seconds);
+  });
+  const points = $derived.by(() => {
+    const drawn = downsample(allPoints, 400);
+    const p = photoPoint;
+    // the photo's own point added, so that its mark lies on the line
+    return p ? [...drawn.filter((d) => d.t < p.t), p, ...drawn.filter((d) => d.t > p.t)] : drawn;
+  });
   const one = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const canShareFiles = typeof navigator.canShare === 'function';
 
@@ -155,7 +190,7 @@
   const available = $derived.by(() => {
     const hrs = allPoints.filter((p) => p.hr !== null).map((p) => p.hr!);
     const cyl = dive.cylinders[0];
-    const out: { id: string; label: string; value: string; icon: IconId }[] = [
+    const out: { id: string; label: string; value: string; icon: IconId; ofPhoto?: boolean }[] = [
       { id: 'duration', label: t.statDuration, value: `${Math.round(info.duration / 60)} min`, icon: 'time' },
       { id: 'maxDepth', label: t.statMaxDepth, value: `${one.format(info.maxDepth)} m`, icon: 'depth' },
     ];
@@ -177,19 +212,21 @@
       if (sac) out.push({ id: 'sac', label: t.statSac, value: `${one.format(sac / 1000)} l/min`, icon: 'bubbles' });
     }
     if (cyl) out.push({ id: 'gas', label: t.statGas, value: !cyl.o2 ? t.gasAir : `EAN${Math.round(cyl.o2 / 10)}`, icon: 'tank' });
+    if (photoPoint) {
+      const ofPhoto = true;
+      out.push({ id: 'photoDepth', label: t.photoDepth, value: `${one.format(photoPoint.depth)} m`, icon: 'depth', ofPhoto });
+      out.push({ id: 'photoTime', label: t.showTime, value: clock(dive.when + photoPoint.t), icon: 'time', ofPhoto });
+      if (photoPoint.temp !== null) out.push({ id: 'photoTemp', label: t.optTemp, value: `${one.format(photoPoint.temp)} °C`, icon: 'temp', ofPhoto });
+      if (photoPoint.hr !== null) out.push({ id: 'photoHr', label: t.optHr, value: `${photoPoint.hr} bpm`, icon: 'heart', ofPhoto });
+    }
     return out;
   });
   const hasTemp = $derived(allPoints.filter((p) => p.temp !== null).length > 1);
   const hasHr = $derived(allPoints.filter((p) => p.hr !== null).length > 1);
 
   function toggleStat(id: string) {
-    const adding = !s.stats.includes(id);
-    s.stats = adding ? [...s.stats, id] : s.stats.filter((x) => x !== id);
-    if (s.template !== 'custom') relayout();
-    else if (adding && !s.layout[statBlock(id)]) {
-      // a number added after moving blocks by hand goes where the classic layout would put it
-      s.layout[statBlock(id)] = templateLayout('classic', s.stats, canvasSize(s.format, photo), s.fontScale)[statBlock(id)]!;
-    }
+    s.stats = s.stats.includes(id) ? s.stats.filter((x) => x !== id) : [...s.stats, id];
+    relayout();
   }
 
   // ---- Drawing ------------------------------------------------------------------------------
@@ -199,6 +236,7 @@
     const style = $state.snapshot(s);
     const content = {
       points,
+      photo: photoPoint,
       title: style.showSite ? info.site || info.trip : '',
       subtitle: [
         style.showDate ? formatDate(dive.when).replace(/ \d\d:\d\d$/, '') : '',
@@ -226,6 +264,7 @@
 
   // ---- Moving blocks ------------------------------------------------------------------------
   const [W, H] = $derived(canvasSize(s.format, photo));
+  if (hadPhoto) relayout();
   let dragStart = { px: 0, py: 0, x: 0, y: 0 };
 
   /** The block's place in the layout; created from where it was drawn if the layout lacks it. */
@@ -327,7 +366,11 @@
     { id: 'photo', label: t.bgPhoto },
   ];
 
-  const startTime = $derived(`${String(toTm(dive.when).hour).padStart(2, '0')}:${String(toTm(dive.when).minute).padStart(2, '0')}`);
+  function clock(when: number): string {
+    const tm = toTm(when);
+    return `${String(tm.hour).padStart(2, '0')}:${String(tm.minute).padStart(2, '0')}`;
+  }
+  const startTime = $derived(clock(dive.when));
 
   /** Formats as shapes to pick from; "Original" only with a photo as background. */
   const formats = $derived(
@@ -354,6 +397,7 @@
     s.background = background;
     if (background === 'photo' && photo) setFormat('photo');
     else if (background !== 'photo' && s.format === 'photo') setFormat(fixedFormat);
+    else if (s.stats.some((id) => id.startsWith('photo'))) relayout(); // its numbers go with the photo
   }
 
   function applyTemplate(name: string) {
@@ -368,9 +412,7 @@
    * 48-megapixel phone photo would otherwise take about 190 MB for as long as it is the background.
    */
   const PHOTO_SHORT_SIDE = 2560;
-  async function choosePhoto(files: FileList | Blob[] | null) {
-    const file = files?.[0];
-    if (!file) return;
+  async function choosePhoto(file: Blob, taken: number | null) {
     let bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
     const scale = PHOTO_SHORT_SIDE / Math.min(bitmap.width, bitmap.height);
     if (scale < 1) {
@@ -384,6 +426,7 @@
     }
     photo?.close();
     photo = bitmap;
+    photoTaken = taken;
     setBackground('photo');
   }
   onDestroy(() => photo?.close());
@@ -409,8 +452,9 @@
     };
   });
   async function useDivePhoto(filename: string) {
+    const picture = dive.pictures.find((p) => pictureKey(p.filename) === filename);
     const blob = await workspace.mediaBlob(filename);
-    if (blob) await choosePhoto([blob]);
+    if (blob) await choosePhoto(blob, picture ? pictureTime(dive, picture) : null);
   }
 
   /** A photo background makes a JPEG (a PNG of a photo is several times larger); else PNG, which keeps transparency. */
@@ -511,7 +555,8 @@
         accept="image/*"
         onchange={async (e) => {
           const input = e.currentTarget;
-          await choosePhoto(input.files);
+          const file = input.files?.[0];
+          if (file) await choosePhoto(file, await takenAt(file));
           input.value = '';
         }}
       />
@@ -525,10 +570,19 @@
     <button class="chip" aria-pressed={s.showSite} onclick={() => (s.showSite = !s.showSite)}>{t.showSite}</button>
     <button class="chip" aria-pressed={s.showDate} onclick={() => (s.showDate = !s.showDate)}>{t.showDate}</button>
     <button class="chip" aria-pressed={s.showTime} onclick={() => (s.showTime = !s.showTime)}>{t.showTime}</button>
-    {#each available as a (a.id)}
+    {#each available.filter((a) => !a.ofPhoto) as a (a.id)}
       <button class="chip" aria-pressed={s.stats.includes(a.id)} onclick={() => toggleStat(a.id)}>{a.label}</button>
     {/each}
   </div>
+
+  {#if photoPoint}
+    <h3>{t.photoMoment}</h3>
+    <div class="chips" role="group" aria-label={t.photoMoment}>
+      {#each available.filter((a) => a.ofPhoto) as a (a.id)}
+        <button class="chip" aria-pressed={s.stats.includes(a.id)} onclick={() => toggleStat(a.id)}>{a.label}</button>
+      {/each}
+    </div>
+  {/if}
 
   <h3>{t.shareGraph}</h3>
   <div class="chips">
@@ -536,6 +590,7 @@
     {#if s.graph.show}
       <button class="chip" aria-pressed={s.graph.grid} onclick={() => (s.graph.grid = !s.graph.grid)}>{t.optGrid}</button>
       <button class="chip" aria-pressed={s.graph.maxMarker} onclick={() => (s.graph.maxMarker = !s.graph.maxMarker)}>{t.optMaxMarker}</button>
+      {#if photoPoint}<button class="chip" aria-pressed={s.graph.photoMarker} onclick={() => (s.graph.photoMarker = !s.graph.photoMarker)}>{t.optPhotoMarker}</button>{/if}
       {#if hasTemp}<button class="chip" aria-pressed={s.graph.temp} onclick={() => (s.graph.temp = !s.graph.temp)}>{t.optTemp}</button>{/if}
       {#if hasHr}<button class="chip" aria-pressed={s.graph.hr} onclick={() => (s.graph.hr = !s.graph.hr)}>{t.optHr}</button>{/if}
     {/if}

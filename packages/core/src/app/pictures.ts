@@ -139,6 +139,22 @@ export function pictureOffset(dive: Dive, takenAt: number | null): number {
 }
 
 /**
+ * When a picture of the dive was taken (local time, like Dive.when), from its place in the dive;
+ * null if unknown: pictures without a time are kept at 0, 1, 2 … s (see pictureOffset, addPicture).
+ */
+export function pictureTime(dive: Dive, picture: Picture): number | null {
+  return picture.offset >= 0 && picture.offset < dive.pictures.length ? null : dive.when + picture.offset;
+}
+
+/** Seconds into the dive's profile at a time (local, like Dive.when); null outside the profile. */
+export function momentInDive(dive: Dive, time: number | null): number | null {
+  const end = dive.computers[0]?.samples.at(-1)?.time;
+  if (time === null || end === undefined) return null;
+  const seconds = time - dive.when;
+  return seconds >= 0 && seconds <= end ? seconds : null;
+}
+
+/**
  * Add a picture the way Subsurface's add_picture() does (sorted by offset, then file name). In the
  * git format each picture is a file named after its offset, so two pictures cannot share one:
  * a taken offset moves on by a second.

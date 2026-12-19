@@ -48,7 +48,9 @@ official mobile app, use those.
   the current page.
 - **Share images** with selectable numbers, fonts, colours, text size, portrait or landscape
   formats, a profile of adjustable height and width, and a transparent, gradient, single-colour or
-  photo background (a photo starts in its own format); every field can be moved on its own.
+  photo background (a photo starts in its own format); every field can be moved on its own. For a
+  photo taken during the dive: depth, time, temperature and heart rate at that moment, and its
+  place in the profile.
 - **Pictures** on a dive, kept on the device; the logbook gets references that Subsurface's "Find
   moved media files" matches. Optionally an own private **GitHub repository** gets the pictures
   (large JPEGs shrunk) and a copy of the logbook (its files, and as `logbook.ssrf`), so every

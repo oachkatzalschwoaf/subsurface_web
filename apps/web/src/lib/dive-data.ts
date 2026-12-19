@@ -61,6 +61,18 @@ export function nearest(points: Point[], t: number): number {
   return Math.abs(points[lo]!.t - t) <= Math.abs(points[hi]!.t - t) ? lo : hi;
 }
 
+/**
+ * The profile at time t (points sorted by t, at least one): the depth between the two samples
+ * around it, the other values from the nearest sample.
+ */
+export function pointAt(points: Point[], t: number): Point {
+  const i = nearest(points, t);
+  const near = points[i]!;
+  const other = points[near.t < t ? i + 1 : i - 1];
+  if (near.t === t || !other || other.t === near.t) return { ...near, t };
+  return { ...near, t, depth: near.depth + ((other.depth - near.depth) * (t - near.t)) / (other.t - near.t) };
+}
+
 export interface Summary {
   maxDepth: number;
   meanDepth: number | null;

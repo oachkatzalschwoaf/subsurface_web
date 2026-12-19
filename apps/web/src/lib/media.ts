@@ -2,6 +2,7 @@
  * Pictures of dives, kept in this browser (IndexedDB). The logbook holds only references; the
  * image is found by the reference's file name. A small preview is stored next to each image.
  */
+import { exifDate } from '@topside/core';
 import { dbDelete, dbGet, dbSet } from './db.ts';
 
 export interface MediaItem {
@@ -100,10 +101,11 @@ async function thumbnail(blob: Blob): Promise<Blob | null> {
 }
 
 /**
- * When a file was taken: from its Exif date (passed in), else from the file's modification time,
- * as local time in seconds like Dive.when.
+ * When a file was taken: from its Exif date, else from the file's modification time, as local time
+ * in seconds like Dive.when.
  */
-export function takenAt(file: File, exif: number | null): number | null {
+export async function takenAt(file: File): Promise<number | null> {
+  const exif = exifDate(new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer()));
   if (exif !== null) return exif;
   if (!file.lastModified) return null;
   const date = new Date(file.lastModified);
