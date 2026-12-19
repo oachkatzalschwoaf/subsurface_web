@@ -8,7 +8,7 @@
 import { createSite, listTrips } from '../subsurface/edit.ts';
 import { newCylinder, type Dive, type DiveSite, type Location, type Logbook, type Picture, type Trip } from '../subsurface/model.ts';
 import { addPicture, removePicture } from './pictures.ts';
-import { milli, o2Permille, splitTags, type DiveDetails, type SiteChoice } from './drafts.ts';
+import { milli, o2Permille, splitTags, type DiveDetails, type SiteChoice, type TripChoice } from './drafts.ts';
 
 export interface DiveEdit {
   /** Start time of the dive, as in Dive.when */
@@ -148,8 +148,11 @@ export function applyEdit(logbook: Logbook, edit: DiveEdit): Dive | null {
   if (site?.kind === 'none') {
     dive.siteUuid = null;
   } else if (site?.kind === 'existing') {
-    // a site that vanished meanwhile leaves the dive where it is
-    if (logbook.sites.some((s) => s.uuid === site.uuid)) dive.siteUuid = site.uuid;
+    // A site that is not synced yet gets its ID only at the upload, so the name finds it then.
+    // A site that vanished meanwhile leaves the dive where it is.
+    const name = site.name?.trim();
+    const found = logbook.sites.find((s) => s.uuid === site.uuid) ?? (name ? logbook.sites.find((s) => s.name === name) : undefined);
+    if (found) dive.siteUuid = found.uuid;
   } else if (site?.kind === 'new' && site.name.trim()) {
     const name = site.name.trim();
     // the dive stays where it was, so a new site inherits the position of the old one
@@ -228,6 +231,17 @@ export function applyTripEdit(logbook: Logbook, edit: TripEdit): Trip | null {
   if (edit.newLocation !== undefined && edit.newLocation.trim()) trip.location = edit.newLocation.trim();
   if (edit.notes !== undefined) trip.notes = edit.notes.trim();
   return trip;
+}
+
+/**
+ * The trip chosen for new dives under the name it has before `edits`, the trip changes not synced
+ * yet: a sync adds the dives first and renames the trip afterwards.
+ */
+export function tripBeforeEdits(choice: TripChoice, edits: readonly TripEdit[]): TripChoice {
+  if (choice.kind !== 'existing') return choice;
+  let location = choice.location;
+  for (const edit of [...edits].reverse()) if (edit.first === choice.first && edit.newLocation?.trim() === location) location = edit.location;
+  return { ...choice, location };
 }
 
 // ---- Copies ---------------------------------------------------------------------------------

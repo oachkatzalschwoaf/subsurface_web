@@ -30,6 +30,7 @@ export {
   isEmptyEdit,
   mergeEdits,
   parseCoordinates,
+  tripBeforeEdits,
   type DiveEdit,
   type SiteEdit,
   type TripEdit,

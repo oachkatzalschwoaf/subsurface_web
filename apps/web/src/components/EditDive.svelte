@@ -34,7 +34,9 @@
   function siteChoice(): SiteChoice | undefined {
     if (siteKey === 'new') return newSiteName.trim() ? { kind: 'new', name: newSiteName } : undefined;
     if (siteKey === siteBefore) return undefined;
-    return siteKey === 'none' ? { kind: 'none' } : { kind: 'existing', uuid: Number(siteKey) };
+    if (siteKey === 'none') return { kind: 'none' };
+    // the name finds a site that is not synced yet, see applyEdit()
+    return { kind: 'existing', uuid: Number(siteKey), name: sites.find((s) => String(s.uuid) === siteKey)?.name ?? '' };
   }
 
   async function save(e: SubmitEvent) {

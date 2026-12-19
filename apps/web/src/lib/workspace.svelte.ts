@@ -36,6 +36,7 @@ import {
   serializeLogbook,
   serializeXml,
   SyncError,
+  tripBeforeEdits,
   unflattenTree,
   writeTextFile,
   type CommitInfo,
@@ -516,7 +517,7 @@ class Workspace {
       await this.save(this.source, serializeLogbook(logbook), null, []);
       return { added, skipped: duplicates.length };
     }
-    const batch: PendingBatch = { id: crypto.randomUUID(), drafts: structuredClone(drafts), trip: structuredClone(trip), createdAt: Date.now() };
+    const batch: PendingBatch = { id: crypto.randomUUID(), drafts: structuredClone(drafts), trip: tripBeforeEdits(structuredClone(trip), this.tripEdits), createdAt: Date.now() };
     await this.savePending([...this.pending, batch]);
     return { added: [], skipped: 0 };
   }
