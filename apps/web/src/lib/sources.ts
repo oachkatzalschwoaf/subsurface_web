@@ -70,13 +70,15 @@ export class ProxyMissingError extends Error {}
  * Wi-Fi login page in between), and a network SyncError when there is no connection at all.
  */
 export async function requireProxy(): Promise<void> {
-  let response: Response;
+  let answer = '';
   try {
-    response = await fetch(new URL('git-proxy.php?ping', document.baseURI), { cache: 'no-store' });
+    // a Wi-Fi without internet may take the request and never answer
+    const response = await fetch(new URL('git-proxy.php?ping', document.baseURI), { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
+    if (response.ok) answer = await response.text();
   } catch {
     throw new SyncError('network', '');
   }
-  if (!response.ok || !(await response.text()).startsWith('topside-proxy')) throw new ProxyMissingError();
+  if (!answer.startsWith('topside-proxy')) throw new ProxyMissingError();
 }
 
 // ---- Password manager ----------------------------------------------------------------------

@@ -824,7 +824,9 @@ class Workspace {
     const config = this.github;
     if (!config) return;
     try {
-      const bytes = await readFile(this.target(config), config.branch, SETTINGS_FILE);
+      // runs before the logbook sync, so a dead connection must not hold that up for long
+      const quick: typeof fetch = (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(10_000) });
+      const bytes = await readFile({ ...this.target(config), fetch: quick }, config.branch, SETTINGS_FILE);
       let folder = '';
       if (bytes) {
         const value = (JSON.parse(new TextDecoder().decode(bytes)) as { pcFolder?: unknown }).pcFolder;
