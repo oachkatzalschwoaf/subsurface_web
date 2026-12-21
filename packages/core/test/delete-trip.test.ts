@@ -56,9 +56,9 @@ describe('editing trips', () => {
     }
   });
 
-  it('finds nothing for a trip that is gone or a wrong first dive', () => {
+  it('finds nothing for a trip that is gone or a time without a dive', () => {
     const logbook = load();
-    expect(applyTripEdit(logbook, { location: 'Test Trip, Somewhere', first: WHEN2, newLocation: 'x' })).toBeNull();
+    expect(applyTripEdit(logbook, { location: 'Test Trip, Somewhere', first: WHEN2 + 1, newLocation: 'x' })).toBeNull();
     expect(applyTripEdit(logbook, { location: 'Nowhere', first: WHEN1, newLocation: 'x' })).toBeNull();
   });
 });

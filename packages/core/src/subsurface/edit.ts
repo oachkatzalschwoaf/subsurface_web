@@ -40,6 +40,16 @@ export function listTrips(logbook: Logbook): { trip: Trip; first: number; last: 
 }
 
 /**
+ * The trip with this location that holds the dive at `first` (its first dive when it was chosen),
+ * or else one of the dives at `others`. Dives added or deleted meanwhile can make another dive
+ * the trip's first one.
+ */
+export function findTrip(logbook: Logbook, location: string, first: number, others: readonly number[] = []): Trip | null {
+  const holding = (times: readonly number[]) => logbook.dives.find((d) => d.trip?.location === location && times.includes(d.when))?.trip;
+  return holding([first]) ?? holding(others) ?? null;
+}
+
+/**
  * Add dives to the logbook. Dives later than every existing dive continue the numbering, as
  * Subsurface does on download. Dives that fall between existing ones stay unnumbered, because
  * renumbering the rest of the logbook is the user's call (Subsurface offers it as a command).

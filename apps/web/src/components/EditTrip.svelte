@@ -5,6 +5,7 @@
   import { t } from '../lib/i18n.ts';
 
   let {
+    logbook,
     entry,
     busy,
     onSave,
@@ -27,7 +28,8 @@
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
-    const edit: TripEdit = { location: entry.trip.location, first: entry.first };
+    const dives = logbook.dives.filter((d) => d.trip === entry.trip).map((d) => d.when);
+    const edit: TripEdit = { location: entry.trip.location, first: entry.first, dives };
     if (location.trim() && location.trim() !== before.location) edit.newLocation = location.trim();
     if (notes.trim() !== before.notes.trim()) edit.notes = notes.trim();
     if (edit.newLocation === undefined && edit.notes === undefined) onCancel();

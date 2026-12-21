@@ -5,7 +5,7 @@
  * lists only the fields the user changed. It can therefore be stored, and applied to a freshly
  * fetched logbook without undoing what somebody else changed in other fields meanwhile.
  */
-import { createSite, listTrips } from '../subsurface/edit.ts';
+import { createSite, findTrip } from '../subsurface/edit.ts';
 import { newCylinder, type Dive, type DiveSite, type Location, type Logbook, type Picture, type Trip } from '../subsurface/model.ts';
 import { addPicture, removePicture } from './pictures.ts';
 import { milli, o2Permille, splitTags, type DiveDetails, type SiteChoice, type TripChoice } from './drafts.ts';
@@ -220,13 +220,19 @@ export function parseCoordinates(text: string): Location | null {
 export interface TripEdit {
   location: string;
   first: number;
+  /**
+   * Start times of all its dives: they find the trip when another dive became its first one before
+   * the sync (an earlier dive added, the first one deleted). Edits stored by older versions do not
+   * have this field.
+   */
+  dives?: number[];
   newLocation?: string;
   notes?: string;
 }
 
 /** Apply a trip edit. Returns the changed trip, or null if the logbook no longer has it. */
 export function applyTripEdit(logbook: Logbook, edit: TripEdit): Trip | null {
-  const trip = listTrips(logbook).find((t) => t.trip.location === edit.location && t.first === edit.first)?.trip;
+  const trip = findTrip(logbook, edit.location, edit.first, edit.dives);
   if (!trip) return null;
   if (edit.newLocation !== undefined && edit.newLocation.trim()) trip.location = edit.newLocation.trim();
   if (edit.notes !== undefined) trip.notes = edit.notes.trim();
@@ -235,12 +241,17 @@ export function applyTripEdit(logbook: Logbook, edit: TripEdit): Trip | null {
 
 /**
  * The trip chosen for new dives under the name it has before `edits`, the trip changes not synced
- * yet: a sync adds the dives first and renames the trip afterwards.
+ * yet: a sync adds the dives first and renames the trip afterwards. `logbook` is the one the trip
+ * was chosen in, with the edits applied.
  */
-export function tripBeforeEdits(choice: TripChoice, edits: readonly TripEdit[]): TripChoice {
+export function tripBeforeEdits(choice: TripChoice, edits: readonly TripEdit[], logbook: Logbook): TripChoice {
   if (choice.kind !== 'existing') return choice;
+  const trip = findTrip(logbook, choice.location, choice.first);
+  const dives = new Set([choice.first, ...logbook.dives.filter((d) => trip && d.trip === trip).map((d) => d.when)]);
   let location = choice.location;
-  for (const edit of [...edits].reverse()) if (edit.first === choice.first && edit.newLocation?.trim() === location) location = edit.location;
+  for (const edit of [...edits].reverse()) {
+    if (edit.newLocation?.trim() === location && [edit.first, ...(edit.dives ?? [])].some((when) => dives.has(when))) location = edit.location;
+  }
   return { ...choice, location };
 }
 

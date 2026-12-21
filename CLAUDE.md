@@ -72,7 +72,7 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
   `app/presets.ts`: equipment presets (never pressures) and suggestions taken from the logbook
   (cylinder types, suits, buddies); the web app keeps presets in `localStorage` (`lib/gear.ts`).
   `app/edits.ts`: changes to existing dives (field-level, keyed by the dive's start time; also
-  pictures and deletion), to sites (by uuid) and to trips (by location + first dive), applied to a
+  pictures and deletion), to sites (by uuid) and to trips (by location + one of its dives), applied to a
   freshly fetched logbook at sync. Deleting keeps the other dive numbers, as Subsurface does. `app/notes.ts`: notes taken before a FIT file
   exists, matched to dives by time, or turned into a dive without samples (model
   "manually added dive", for which Subsurface draws a stand-in profile).

@@ -6,7 +6,7 @@
  * trip") and applyDrafts() turns them into changes on whatever the logbook looks like then.
  */
 import { findSameDive, type FitImport } from '../garmin/fit-import.ts';
-import { appendDives, createSite, createTrip, listTrips } from '../subsurface/edit.ts';
+import { appendDives, createSite, createTrip, findTrip, listTrips } from '../subsurface/edit.ts';
 import { newCylinder, type Dive, type Location, type Logbook, type Trip } from '../subsurface/model.ts';
 
 export type SiteChoice =
@@ -136,13 +136,12 @@ export function applyDrafts(logbook: Logbook, drafts: readonly DiveDraft[], trip
   // that no longer fits is replaced by the closest match instead of blocking every later upload.
   let trip: Trip | null = null;
   if (tripChoice.kind === 'existing') {
-    const trips = listTrips(logbook);
-    const near = (t: (typeof trips)[number]) => fresh.some((d) => d.fit.dive.when >= t.first - TWO_DAYS && d.fit.dive.when <= t.last + TWO_DAYS);
-    const match =
-      trips.find((t) => t.trip.location === tripChoice.location && t.first === tripChoice.first) ??
-      // another dive became the trip's first one
-      trips.find((t) => t.trip.location === tripChoice.location && near(t));
-    trip = match?.trip ?? createTrip(logbook, tripChoice.location.trim(), '');
+    const near = (t: { first: number; last: number }) => fresh.some((d) => d.fit.dive.when >= t.first - TWO_DAYS && d.fit.dive.when <= t.last + TWO_DAYS);
+    trip =
+      findTrip(logbook, tripChoice.location, tripChoice.first) ??
+      // its first dive is gone
+      listTrips(logbook).find((t) => t.trip.location === tripChoice.location && near(t))?.trip ??
+      createTrip(logbook, tripChoice.location.trim(), '');
   } else if (tripChoice.kind === 'new') {
     trip = createTrip(logbook, tripChoice.location.trim(), tripChoice.notes);
   }
