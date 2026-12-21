@@ -12,6 +12,9 @@
     onCancel,
   }: { logbook: Logbook; site: DiveSite; busy: boolean; onSave: (edit: SiteEdit) => Promise<boolean>; onCancel: () => void } = $props();
 
+  /** What the form started with: a sync may replace `site` while it is open */
+  // svelte-ignore state_referenced_locally
+  const { name: nameBefore, location: before } = site;
   // svelte-ignore state_referenced_locally
   let name = $state(site.name);
   // svelte-ignore state_referenced_locally
@@ -21,8 +24,7 @@
   async function save(e: SubmitEvent) {
     e.preventDefault();
     const edit: SiteEdit = { uuid: site.uuid };
-    if (name.trim() && name.trim() !== site.name) edit.name = name.trim();
-    const before = site.location;
+    if (name.trim() && name.trim() !== nameBefore) edit.name = name.trim();
     const after = location ?? null;
     if ((before === null) !== (after === null) || (before && after && (before.lat !== after.lat || before.lon !== after.lon))) edit.location = after;
     if (edit.name === undefined && edit.location === undefined) onCancel();

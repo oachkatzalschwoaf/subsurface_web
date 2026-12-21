@@ -157,10 +157,12 @@ export function momentInDive(dive: Dive, time: number | null): number | null {
 /**
  * Add a picture the way Subsurface's add_picture() does (sorted by offset, then file name). In the
  * git format each picture is a file named after its offset, so two pictures cannot share one:
- * a taken offset moves on by a second.
+ * a taken offset moves on by a second. Pictures are told apart by their key: a reference that got
+ * the PC folder meanwhile (placePictures) is still the same picture.
  */
 export function addPicture(dive: Dive, picture: Picture): boolean {
-  if (dive.pictures.some((p) => p.filename === picture.filename)) return false;
+  const key = pictureKey(picture.filename);
+  if (dive.pictures.some((p) => pictureKey(p.filename) === key)) return false;
   const added = { ...picture };
   while (dive.pictures.some((p) => p.offset === added.offset)) added.offset++;
   const at = dive.pictures.findIndex((p) => comparePictures(added, p) < 0);
@@ -170,7 +172,8 @@ export function addPicture(dive: Dive, picture: Picture): boolean {
 }
 
 export function removePicture(dive: Dive, filename: string): boolean {
-  const at = dive.pictures.findIndex((p) => p.filename === filename);
+  const key = pictureKey(filename);
+  const at = dive.pictures.findIndex((p) => pictureKey(p.filename) === key);
   if (at < 0) return false;
   dive.pictures.splice(at, 1);
   return true;

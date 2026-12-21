@@ -17,6 +17,9 @@
     onCancel: () => void;
   } = $props();
 
+  /** What the form started with: a sync may replace `entry` while it is open */
+  // svelte-ignore state_referenced_locally
+  const before = { ...entry.trip };
   // svelte-ignore state_referenced_locally
   let location = $state(entry.trip.location);
   // svelte-ignore state_referenced_locally
@@ -25,8 +28,8 @@
   async function save(e: SubmitEvent) {
     e.preventDefault();
     const edit: TripEdit = { location: entry.trip.location, first: entry.first };
-    if (location.trim() && location.trim() !== entry.trip.location) edit.newLocation = location.trim();
-    if (notes.trim() !== entry.trip.notes.trim()) edit.notes = notes.trim();
+    if (location.trim() && location.trim() !== before.location) edit.newLocation = location.trim();
+    if (notes.trim() !== before.notes.trim()) edit.notes = notes.trim();
     if (edit.newLocation === undefined && edit.notes === undefined) onCancel();
     else await onSave(edit);
   }

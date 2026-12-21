@@ -26,10 +26,24 @@
   let details = $state(structuredClone(before));
 
   // svelte-ignore state_referenced_locally
-  const siteBefore = dive.siteUuid === null ? 'none' : String(dive.siteUuid);
+  let siteBefore = $state(dive.siteUuid === null ? 'none' : String(dive.siteUuid));
+  // svelte-ignore state_referenced_locally
   let siteKey = $state(siteBefore);
   let newSiteName = $state('');
   const sites = $derived([...logbook.sites].filter((s) => s.name || String(s.uuid) === siteBefore).sort((a, b) => a.name.localeCompare(b.name)));
+
+  // A site that is not synced yet gets another ID whenever the logbook is updated (a sync may end
+  // while this form is open): its name finds it again.
+  let siteName = '';
+  $effect(() => {
+    const chosen = sites.find((s) => String(s.uuid) === siteKey);
+    if (chosen) siteName = chosen.name;
+    if (chosen || !siteName || siteKey === 'none' || siteKey === 'new') return;
+    const again = sites.find((s) => s.name === siteName);
+    if (!again) return;
+    if (siteKey === siteBefore) siteBefore = String(again.uuid);
+    siteKey = String(again.uuid);
+  });
 
   function siteChoice(): SiteChoice | undefined {
     if (siteKey === 'new') return newSiteName.trim() ? { kind: 'new', name: newSiteName } : undefined;

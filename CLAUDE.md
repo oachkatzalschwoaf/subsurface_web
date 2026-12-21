@@ -116,7 +116,10 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
   blocking. `logbook` is parsed once per stored state and never changed; `view` and local
   changes work on `editableCopy()` (shares the samples). The round-trip check is stored with the
   logbook. Pending changes can be discarded one by one on the Data page. Deleting a not yet
-  synced dive only drops its draft.
+  synced dive only drops its draft. Every change of the stored or pending state makes new `view`
+  objects, so the edit forms are keyed by the dive's time, the trip's first dive or the site's uuid,
+  never by the object, and compare with what they started with: a sync that ends while someone types
+  must not empty them.
   GitHub (optional, `github` key in IndexedDB, token included — the user's choice): after each
   sync, also in local mode, `syncGitHubNow()` uploads the referenced pictures not marked
   `onGitHub` (large JPEGs shrunk by `shrinkPicture`, which replaces the device copy too) and

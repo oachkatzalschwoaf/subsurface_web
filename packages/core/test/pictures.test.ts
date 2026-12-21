@@ -86,6 +86,20 @@ describe('picture names and offsets', () => {
     expect(pictureOffset(dive, null)).toBe(0);
   });
 
+  it('takes a reference into the PC folder and a relative one as the same picture', () => {
+    const logbook = load();
+    const dive = logbook.dives.find((d) => d.when === WHEN1)!;
+    const picture = { offset: 60, filename: 'Topside/2026-04-26 10-13 Lake Spot/a.jpg', location: null };
+    applyEdit(logbook, { when: WHEN1, changes: {}, addPictures: [picture] });
+    placePictures(logbook, 'D:/pictures');
+    // the upload arrived, its answer did not: the same edit is applied again
+    applyEdit(logbook, { when: WHEN1, changes: {}, addPictures: [picture] });
+    expect(dive.pictures.map((p) => p.filename)).toEqual([`D:/pictures/${picture.filename}`]);
+    // removed on a device that did not know the folder yet
+    applyEdit(logbook, { when: WHEN1, changes: {}, removePictures: [picture.filename] });
+    expect(dive.pictures).toEqual([]);
+  });
+
   it('knows when a picture was taken, but not for pictures without a time', () => {
     const dive = load().dives.find((d) => d.when === WHEN1)!;
     const untimed = ['a', 'b', 'c'].map((filename) => ({ offset: pictureOffset(dive, null), filename, location: null }));

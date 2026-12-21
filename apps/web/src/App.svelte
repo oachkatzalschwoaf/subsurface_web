@@ -241,8 +241,9 @@
   async function deleteDive(dive: Dive) {
     const pictures = workspace.media.filter((m) => m.diveWhen === dive.when).length;
     if (!confirm(t.deleteDiveConfirm(pictures))) return;
+    const page = location.hash;
     // the dive and its edit page are gone: go to the list
-    if (await applyChange(() => workspace.deleteDive(dive))) location.replace('#/');
+    if ((await applyChange(() => workspace.deleteDive(dive))) && location.hash === page) location.replace('#/');
   }
 
   async function editDive(edit: DiveEdit): Promise<boolean> {
@@ -251,9 +252,10 @@
 
   /** Save a change, upload it when possible, and go back to where the edit page was opened. */
   async function saveChange(change: () => Promise<void>, fallback: string): Promise<boolean> {
+    const page = location.hash;
     const ok = await applyChange(change);
-    // leaves no edit page in the history
-    if (ok) {
+    // leaves no edit page in the history; stays when another page was opened during the upload
+    if (ok && location.hash === page) {
       if (history.length > 1) history.back();
       else location.replace(fallback);
     }
@@ -290,7 +292,7 @@
         return `${t.savedOffline(drafts.length)} ${message(e)}`;
       }
     });
-    if (ok) go('#/');
+    if (ok && location.hash === '#/add') go('#/');
     return ok;
   }
 </script>
@@ -326,7 +328,8 @@
 {#snippet divePane(dive: Dive)}
   {#if logbook && editingDive === dive}
     <h2>{t.editTitle}</h2>
-    {#key dive}
+    <!-- by its time, not the object: a sync that ends while someone types replaces every object -->
+    {#key dive.when}
       <EditDive {logbook} {dive} {busy} onSave={editDive} onCancel={() => history.back()} onDelete={() => deleteDive(dive)} />
     {/key}
   {:else if logbook}
@@ -373,7 +376,7 @@
   {:else if logbook && editingTrip}
     <button class="link back" onclick={() => history.back()}>← {t.back}</button>
     <h2>{t.tripEditTitle}</h2>
-    {#key editingTrip.trip}
+    {#key editingTrip.first}
       <EditTrip {logbook} entry={editingTrip} {busy} onSave={editTrip} onCancel={() => history.back()} />
     {/key}
   {:else if logbook && showStats}
@@ -387,19 +390,18 @@
   {:else if logbook && editingSite}
     <button class="link back" onclick={() => history.back()}>← {t.back}</button>
     <h2>{t.siteEditTitle}</h2>
-    {#key editingSite}
+    {#key editingSite.uuid}
       <EditSite {logbook} site={editingSite} {busy} onSave={editSite} onCancel={() => history.back()} />
     {/key}
-  {:else if logbook && split}
-    <div class="split">
-      <aside>{@render listPane(shownDive, false)}</aside>
+  {:else if logbook && (split || shownDive)}
+    <!-- one block for both layouts: turning the phone must not start the edit form anew -->
+    {#if !split}<button class="link back" onclick={() => history.back()}>← {t.back}</button>{/if}
+    <div class:split>
+      {#if split}<aside>{@render listPane(shownDive, false)}</aside>{/if}
       <div class="pane">
         {#if shownDive}{@render divePane(shownDive)}{/if}
       </div>
     </div>
-  {:else if logbook && (editingDive ?? detailDive)}
-    <button class="link back" onclick={() => history.back()}>← {t.back}</button>
-    {@render divePane((editingDive ?? detailDive)!)}
   {:else if logbook && tab === 'add'}
     {#if workspace.problems.length > 0 && remote}
       <p class="error" role="alert">{t.readOnly} {workspace.problems[0]}</p>
