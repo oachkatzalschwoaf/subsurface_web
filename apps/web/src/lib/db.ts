@@ -40,6 +40,74 @@ export async function dbDelete(key: string): Promise<void> {
   await run('readwrite', (s) => s.delete(key));
 }
 
+// ---- Values shared by all tabs of the app -------------------------------------------------------
+// The app can be open more than once (two tabs, or the installed app next to a tab). Every write of
+// a shared key counts up its revision in the same transaction, so a tab can tell what others wrote.
+
+const REVISIONS = 'revisions';
+export type Revisions = Record<string, number>;
+
+async function write<T>(key: string, read: boolean, next: (stored: T | undefined) => T | undefined): Promise<{ value: T | undefined; revision: number }> {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    let value: T | undefined;
+    let revision = 0;
+    let failure: unknown = null;
+    const revisions = store.get(REVISIONS);
+    // requests finish in order: with the last one both results are there
+    const last = read ? store.get(key) : revisions;
+    last.onsuccess = () => {
+      try {
+        value = next(read ? (last.result as T | undefined) : undefined);
+        const before = (revisions.result ?? {}) as Revisions;
+        revision = (before[key] ?? 0) + 1;
+        if (value === undefined) store.delete(key);
+        else store.put(value, key);
+        store.put({ ...before, [key]: revision }, REVISIONS);
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
+    };
+    tx.oncomplete = () => resolve({ value, revision });
+    tx.onerror = () => reject(failure ?? tx.error);
+    tx.onabort = () => reject(failure ?? tx.error);
+  });
+}
+
+/**
+ * Change a shared value: `change` gets the stored one and returns the new one, in one transaction,
+ * so a change made in another tab is never overwritten.
+ */
+export const dbUpdate = <T>(key: string, change: (stored: T | undefined) => T) => write<T>(key, true, change);
+
+/** Set a shared value whatever is stored; undefined deletes it. */
+export const dbReplace = async <T>(key: string, value: T | undefined): Promise<number> => (await write<T>(key, false, () => value)).revision;
+
+/** The shared values among `keys` whose revision is not the one in `known`, read at one moment. */
+export async function dbChanges(keys: readonly string[], known: Revisions): Promise<{ key: string; value: unknown; revision: number }[]> {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readonly');
+    const store = tx.objectStore(STORE);
+    const changes: { key: string; value: unknown; revision: number }[] = [];
+    const revisions = store.get(REVISIONS);
+    revisions.onsuccess = () => {
+      for (const key of keys) {
+        const revision = ((revisions.result ?? {}) as Revisions)[key] ?? 0;
+        if (known[key] === revision) continue;
+        const stored = store.get(key);
+        stored.onsuccess = () => changes.push({ key, value: stored.result, revision });
+      }
+    };
+    tx.oncomplete = () => resolve(changes);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
 /** Ask the browser not to evict our data under storage pressure. */
 export async function persistStorage(): Promise<boolean> {
   try {

@@ -126,6 +126,12 @@
     window.addEventListener('online', () => (online = true));
     window.addEventListener('offline', () => (online = false));
     void workspace.load();
+    // the app may be open in another tab too: show what was changed there
+    const refresh = () => {
+      if (workspace.loaded && document.visibilityState === 'visible') workspace.refresh().catch(() => undefined);
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
     // legal.html is optional and instance-specific (see public/legal.example.html)
     // A missing file may come back as the app's index.html (SPA fallback), hence the marker check.
     fetch('legal.html', { cache: 'no-store' })

@@ -130,7 +130,11 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
   trigger, so small changes do not each become a commit. Then `fetchMissingPictures()` loads every picture the device lacks in
   the background (newest dives first; switch `topside.fetchPictures`); `fetchPicture()` also loads
   one when its dive is shown.
-  The media list is written through `setMedia()` (assign first), as downloads run alongside.
+  The app may be open in several tabs. Everything they share (`SHARED_KEYS`) is written with
+  `update()` (a change of the stored list in one IndexedDB transaction, `dbUpdate`) or `replace()`,
+  never computed from this tab's copy; compare entries by content (`without`), not by identity.
+  Each write counts up the key's revision, and `refresh()` reads what other tabs wrote: before
+  every change and sync, and when the tab comes to the front.
 - `lib/sources.ts` — cloud / own git / local sources, `remoteFor()` builds the remote incl. the
   proxy URL, password-manager helpers. Secrets stay in memory; nothing writes them to storage
   (only the GitHub token for pictures is stored, see above).

@@ -54,9 +54,9 @@ import {
   type TripChoice,
 } from '@topside/core';
 import { APP_NAME } from './brand.ts';
-import { dbDelete, dbGet, dbSet, persistStorage } from './db.ts';
+import { dbChanges, dbDelete, dbGet, dbReplace, dbSet, dbUpdate, persistStorage, type Revisions } from './db.ts';
 import { fetchLogbook, freshEnv, initRemote, pushLogbook, remoteHasBranch } from './git.ts';
-import { deleteMedia, loadMediaList, mediaBlob, saveMediaList, shrinkPicture, storeMedia, takenAt, typeOfName, type MediaItem } from './media.ts';
+import { deleteMedia, MEDIA_KEY, mediaBlob, shrinkPicture, storeMedia, takenAt, typeOfName, type MediaItem } from './media.ts';
 import {
   credentialId,
   isRemote,
@@ -169,6 +169,8 @@ const TRIP_EDITS_KEY = 'tripEdits';
 const NOTES_KEY = 'notes';
 const ADD_INPUT_KEY = 'addInput';
 const GITHUB_KEY = 'github';
+/** Everything all tabs of the app share (see refresh); the input of the "New" page is each tab's own */
+const SHARED_KEYS = [WORKSPACE_KEY, PENDING_KEY, EDITS_KEY, SITE_EDITS_KEY, TRIP_EDITS_KEY, NOTES_KEY, MEDIA_KEY, GITHUB_KEY];
 /** localStorage, like the other settings of this device */
 const AUTO_UPLOAD_KEY = 'topside.autoUpload';
 const FETCH_PICTURES_KEY = 'topside.fetchPictures';
@@ -207,6 +209,15 @@ function mergeEdit(edits: DiveEdit[], edit: DiveEdit): DiveEdit[] {
 function mergeSiteEdit(edits: SiteEdit[], edit: SiteEdit): SiteEdit[] {
   const earlier = edits.find((e) => e.uuid === edit.uuid);
   return earlier ? edits.map((e) => (e === earlier ? { ...earlier, ...edit } : e)) : [...edits, edit];
+}
+
+/**
+ * `list` without the entries of `gone`. Compared by content: the stored list holds other objects
+ * than the ones the pages or a running sync got.
+ */
+function without<T>(list: readonly T[], gone: readonly T[]): T[] {
+  const texts = new Set(gone.map((x) => JSON.stringify(x)));
+  return texts.size === 0 ? [...list] : list.filter((x) => !texts.has(JSON.stringify(x)));
 }
 
 export function emptyLogbook(): Logbook {
@@ -317,25 +328,55 @@ class Workspace {
 
   async load(): Promise<void> {
     try {
-      const stored = await dbGet<StoredWorkspace>(WORKSPACE_KEY);
-      if (stored) {
-        this.source = stored.source;
-        this.tree = unflattenTree(stored.files);
-        this.commit = stored.commit;
-        this.savedAt = stored.savedAt;
-        // the check is stored with the logbook; parsing and writing it again here took seconds
-        this.problems = stored.problems ?? inspect(this.tree).problems;
-      }
-      this.pending = (await dbGet<PendingBatch[]>(PENDING_KEY)) ?? [];
-      this.edits = (await dbGet<DiveEdit[]>(EDITS_KEY)) ?? [];
-      this.siteEdits = (await dbGet<SiteEdit[]>(SITE_EDITS_KEY)) ?? [];
-      this.tripEdits = (await dbGet<TripEdit[]>(TRIP_EDITS_KEY)) ?? [];
-      this.notes = (await dbGet<DiveNote[]>(NOTES_KEY)) ?? [];
-      this.media = await loadMediaList();
-      this.github = (await dbGet<GitHubConfig>(GITHUB_KEY)) ?? null;
+      await this.refresh();
     } finally {
       this.loaded = true;
     }
+  }
+
+  /** Revisions of the shared values this tab holds */
+  private revisions: Revisions = {};
+
+  /**
+   * Take over what another tab of the app stored meanwhile. Costs next to nothing when there is
+   * nothing new, so it runs before each change and whenever the tab comes to the front.
+   */
+  async refresh(): Promise<void> {
+    for (const { key, value, revision } of await dbChanges(SHARED_KEYS, this.revisions)) {
+      this.revisions[key] = revision;
+      if (key === WORKSPACE_KEY) this.takeWorkspace(value as StoredWorkspace | undefined);
+      else if (key === PENDING_KEY) this.pending = (value as PendingBatch[] | undefined) ?? [];
+      else if (key === EDITS_KEY) this.edits = (value as DiveEdit[] | undefined) ?? [];
+      else if (key === SITE_EDITS_KEY) this.siteEdits = (value as SiteEdit[] | undefined) ?? [];
+      else if (key === TRIP_EDITS_KEY) this.tripEdits = (value as TripEdit[] | undefined) ?? [];
+      else if (key === NOTES_KEY) this.notes = (value as DiveNote[] | undefined) ?? [];
+      else if (key === MEDIA_KEY) this.media = (value as MediaItem[] | undefined) ?? [];
+      else if (key === GITHUB_KEY) this.github = (value as GitHubConfig | undefined) ?? null;
+    }
+  }
+
+  private takeWorkspace(stored: StoredWorkspace | undefined): void {
+    const source = stored?.source ?? null;
+    // the password belongs to the account used so far
+    if (JSON.stringify(source) !== JSON.stringify(this.source)) this.secret = null;
+    this.source = source;
+    this.tree = stored ? unflattenTree(stored.files) : null;
+    this.commit = stored?.commit ?? null;
+    this.savedAt = stored?.savedAt ?? 0;
+    // the check is stored with the logbook; parsing and writing it again here took seconds
+    this.problems = stored ? (stored.problems ?? inspect(this.tree!).problems) : [];
+  }
+
+  /** Change a shared list as it is stored now, which may differ from what this tab holds. */
+  private async update<T>(key: string, change: (stored: T[]) => T[]): Promise<T[]> {
+    const { value, revision } = await dbUpdate<T[]>(key, (stored) => change(stored ?? []));
+    this.revisions[key] = revision;
+    return value ?? [];
+  }
+
+  /** Set a shared value whatever is stored; undefined deletes it. */
+  private async replace(key: string, value: unknown): Promise<void> {
+    this.revisions[key] = await dbReplace(key, value);
   }
 
   /**
@@ -345,7 +386,7 @@ class Workspace {
    */
   private async save(source: Source, tree: GitTree, commit: string | null, problems: string[]): Promise<void> {
     const stored: StoredWorkspace = { source, files: [...flattenTree(tree)], commit, savedAt: Date.now(), problems };
-    await dbSet(WORKSPACE_KEY, stored);
+    await this.replace(WORKSPACE_KEY, stored);
     this.source = source;
     this.tree = tree;
     this.commit = commit;
@@ -360,32 +401,36 @@ class Workspace {
     return editableCopy(this.logbook);
   }
 
-  private async savePending(pending: PendingBatch[]): Promise<void> {
-    await dbSet(PENDING_KEY, pending);
-    this.pending = pending;
+  private async updatePending(change: (pending: PendingBatch[]) => PendingBatch[]): Promise<void> {
+    this.pending = await this.update(PENDING_KEY, change);
   }
 
-  private async saveEdits(edits: DiveEdit[]): Promise<void> {
-    await dbSet(EDITS_KEY, edits);
-    this.edits = edits;
+  private async updateEdits(change: (edits: DiveEdit[]) => DiveEdit[]): Promise<void> {
+    this.edits = await this.update(EDITS_KEY, change);
   }
 
-  private async saveSiteEdits(edits: SiteEdit[]): Promise<void> {
-    await dbSet(SITE_EDITS_KEY, edits);
-    this.siteEdits = edits;
+  private async updateSiteEdits(change: (edits: SiteEdit[]) => SiteEdit[]): Promise<void> {
+    this.siteEdits = await this.update(SITE_EDITS_KEY, change);
   }
 
-  private async saveTripEdits(edits: TripEdit[]): Promise<void> {
-    await dbSet(TRIP_EDITS_KEY, edits);
-    this.tripEdits = edits;
+  private async updateTripEdits(change: (edits: TripEdit[]) => TripEdit[]): Promise<void> {
+    this.tripEdits = await this.update(TRIP_EDITS_KEY, change);
+  }
+
+  private async updateNotes(change: (notes: DiveNote[]) => DiveNote[]): Promise<void> {
+    this.notes = await this.update(NOTES_KEY, change);
+  }
+
+  /** The list of pictures on this device; downloads change it alongside other work. */
+  private async updateMedia(change: (media: MediaItem[]) => MediaItem[]): Promise<void> {
+    this.media = await this.update(MEDIA_KEY, change);
   }
 
   // ---- Notes ------------------------------------------------------------------------------------
 
   async saveNote(note: DiveNote): Promise<void> {
-    const notes = [...this.notes.filter((n) => n.id !== note.id), structuredClone(note)].sort((a, b) => a.when - b.when);
-    await dbSet(NOTES_KEY, notes);
-    this.notes = notes;
+    const saved = structuredClone(note);
+    await this.updateNotes((notes) => [...notes.filter((n) => n.id !== saved.id), saved].sort((a, b) => a.when - b.when));
     void persistStorage();
   }
 
@@ -401,9 +446,7 @@ class Workspace {
 
   async deleteNotes(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) return;
-    const notes = this.notes.filter((n) => !ids.includes(n.id));
-    await dbSet(NOTES_KEY, notes);
-    this.notes = notes;
+    await this.updateNotes((notes) => notes.filter((n) => !ids.includes(n.id)));
   }
 
   // ---- Secrets --------------------------------------------------------------------------------
@@ -476,18 +519,15 @@ class Workspace {
    * (switching to a copy of the same logbook).
    */
   async signOut(keepDeviceData = false): Promise<void> {
-    await dbDelete(WORKSPACE_KEY);
-    await dbDelete(PENDING_KEY);
-    await dbDelete(EDITS_KEY);
-    await dbDelete(SITE_EDITS_KEY);
-    await dbDelete(TRIP_EDITS_KEY);
+    await this.refresh();
+    for (const key of [WORKSPACE_KEY, PENDING_KEY, EDITS_KEY, SITE_EDITS_KEY, TRIP_EDITS_KEY]) await this.replace(key, undefined);
     if (!keepDeviceData) {
-      await dbDelete(NOTES_KEY);
+      await this.replace(NOTES_KEY, undefined);
       await dbDelete(ADD_INPUT_KEY);
       this.notes = [];
       for (const item of this.media) await deleteMedia(item.filename);
-      await this.setMedia([]);
-      await dbDelete(GITHUB_KEY);
+      await this.updateMedia(() => []);
+      await this.replace(GITHUB_KEY, undefined);
       this.github = null;
     }
     this.source = null;
@@ -509,6 +549,7 @@ class Workspace {
    * pending and uploaded by sync().
    */
   async addDives(drafts: DiveDraft[], trip: TripChoice): Promise<ChangeResult> {
+    await this.refresh();
     if (!this.source || !this.tree) throw new Error('No logbook');
     if (this.source.kind === 'local') {
       const logbook = this.editable();
@@ -517,7 +558,7 @@ class Workspace {
       return { added, skipped: duplicates.length };
     }
     const batch: PendingBatch = { id: crypto.randomUUID(), drafts: structuredClone(drafts), trip: this.view ? tripBeforeEdits(structuredClone(trip), this.tripEdits, this.view.logbook) : structuredClone(trip), createdAt: Date.now() };
-    await this.savePending([...this.pending, batch]);
+    await this.updatePending((pending) => [...pending, batch]);
     return { added: [], skipped: 0 };
   }
 
@@ -526,41 +567,33 @@ class Workspace {
   /** Drop new dives that are not synced yet, with their changes and their pictures on this device. */
   async discardBatch(batch: PendingBatch): Promise<void> {
     const whens = new Set(batch.drafts.map((d) => d.fit.dive.when));
-    await this.savePending(this.pending.filter((b) => b.id !== batch.id));
-    await this.saveEdits(this.edits.filter((e) => !whens.has(e.when)));
+    await this.updatePending((pending) => pending.filter((b) => b.id !== batch.id));
+    await this.updateEdits((edits) => edits.filter((e) => !whens.has(e.when)));
     await this.dropMedia((m) => whens.has(m.diveWhen));
   }
 
   /** Drop a change of a dive; pictures it added stay off the dive and leave this device. */
   async discardEdit(edit: DiveEdit): Promise<void> {
-    await this.saveEdits(this.edits.filter((e) => e !== edit));
+    await this.updateEdits((edits) => without(edits, [edit]));
     const added = new Set((edit.addPictures ?? []).map((p) => pictureKey(p.filename)));
     await this.dropMedia((m) => added.has(m.filename));
   }
 
   async discardSiteEdit(edit: SiteEdit): Promise<void> {
-    await this.saveSiteEdits(this.siteEdits.filter((e) => e !== edit));
+    await this.updateSiteEdits((edits) => without(edits, [edit]));
   }
 
   async discardTripEdit(edit: TripEdit): Promise<void> {
-    await this.saveTripEdits(this.tripEdits.filter((e) => e !== edit));
+    await this.updateTripEdits((edits) => without(edits, [edit]));
   }
 
   /** Drop everything that is not synced yet. */
   async discardPending(): Promise<void> {
+    await this.refresh();
     for (const batch of this.pending) await this.discardBatch(batch);
     for (const edit of this.edits) await this.discardEdit(edit);
-    await this.saveSiteEdits([]);
-    await this.saveTripEdits([]);
-  }
-
-  /**
-   * Keep the list of pictures on this device. Set before it is stored, so a change computed from
-   * `this.media` right before the call never loses one made meanwhile (downloads run alongside).
-   */
-  private async setMedia(media: MediaItem[]): Promise<void> {
-    this.media = media;
-    await saveMediaList(media);
+    await this.updateSiteEdits(() => []);
+    await this.updateTripEdits(() => []);
   }
 
   /** Keep pictures on this device under the names a sync gave them (see clashingPictureNames). */
@@ -573,7 +606,7 @@ class Workspace {
       const blob = await mediaBlob(from);
       if (blob) await storeMedia(to, blob);
       await deleteMedia(from);
-      await this.setMedia(this.media.map((m) => (m.filename === from ? { filename: to, diveWhen: m.diveWhen, type: m.type, size: m.size, addedAt: m.addedAt } : m)));
+      await this.updateMedia((media) => media.map((m) => (m.filename === from ? { filename: to, diveWhen: m.diveWhen, type: m.type, size: m.size, addedAt: m.addedAt } : m)));
     }
   }
 
@@ -581,8 +614,7 @@ class Workspace {
     const gone = this.media.filter(drop);
     if (gone.length === 0) return;
     for (const item of gone) await deleteMedia(item.filename);
-    const media = this.media.filter((m) => !drop(m));
-    await this.setMedia(media);
+    await this.updateMedia((media) => media.filter((m) => !drop(m)));
   }
 
   // ---- Editing dives ----------------------------------------------------------------------------
@@ -592,6 +624,7 @@ class Workspace {
    * uploaded by sync(), applied to the then current state of the remote logbook.
    */
   async editDive(edit: DiveEdit): Promise<void> {
+    await this.refresh();
     if (!this.source || !this.tree) throw new Error('No logbook');
     if (this.source.kind === 'local') {
       const logbook = this.editable();
@@ -599,7 +632,8 @@ class Workspace {
       await this.save(this.source, serializeLogbook(logbook), null, []);
       return;
     }
-    await this.saveEdits(mergeEdit(this.edits, structuredClone(edit)));
+    const added = structuredClone(edit);
+    await this.updateEdits((edits) => mergeEdit(edits, added));
   }
 
   /**
@@ -607,28 +641,24 @@ class Workspace {
    * pictures on this device go as well.
    */
   async deleteDive(dive: Dive): Promise<void> {
+    await this.refresh();
     if (!this.source || !this.tree) throw new Error('No logbook');
     const when = dive.when;
     const pendingNew = this.pending.some((b) => b.drafts.some((d) => d.fit.dive.when === when));
     if (pendingNew) {
-      const pending = this.pending
-        .map((b) => ({ ...b, drafts: b.drafts.filter((d) => d.fit.dive.when !== when) }))
-        .filter((b) => b.drafts.length > 0);
-      await this.savePending(pending);
-      await this.saveEdits(this.edits.filter((e) => e.when !== when));
+      await this.updatePending((pending) =>
+        pending.map((b) => ({ ...b, drafts: b.drafts.filter((d) => d.fit.dive.when !== when) })).filter((b) => b.drafts.length > 0),
+      );
+      await this.updateEdits((edits) => edits.filter((e) => e.when !== when));
     } else {
       await this.editDive({ when, changes: {}, delete: true });
     }
-    const gone = this.media.filter((m) => m.diveWhen === when);
-    for (const item of gone) await deleteMedia(item.filename);
-    if (gone.length) {
-      const media = this.media.filter((m) => m.diveWhen !== when);
-      await this.setMedia(media);
-    }
+    await this.dropMedia((m) => m.diveWhen === when);
   }
 
   /** Rename a trip or change its notes; like editDive(). */
   async editTrip(edit: TripEdit): Promise<void> {
+    await this.refresh();
     if (!this.source || !this.tree) throw new Error('No logbook');
     if (this.source.kind === 'local') {
       const logbook = this.editable();
@@ -636,11 +666,13 @@ class Workspace {
       await this.save(this.source, serializeLogbook(logbook), null, []);
       return;
     }
-    await this.saveTripEdits([...this.tripEdits, structuredClone(edit)]);
+    const added = structuredClone(edit);
+    await this.updateTripEdits((edits) => [...edits, added]);
   }
 
   /** Change a dive site; like editDive(). Only sites that are already synced can be changed. */
   async editSite(edit: SiteEdit): Promise<void> {
+    await this.refresh();
     if (!this.source || !this.tree) throw new Error('No logbook');
     if (this.source.kind === 'local') {
       const logbook = this.editable();
@@ -648,7 +680,8 @@ class Workspace {
       await this.save(this.source, serializeLogbook(logbook), null, []);
       return;
     }
-    await this.saveSiteEdits(mergeSiteEdit(this.siteEdits, structuredClone(edit)));
+    const added = structuredClone(edit);
+    await this.updateSiteEdits((edits) => mergeSiteEdit(edits, added));
   }
 
   // ---- Pictures ---------------------------------------------------------------------------------
@@ -658,6 +691,7 @@ class Workspace {
    * change like any edit: direct in local mode, otherwise uploaded with the next sync.
    */
   async addPictures(dive: Dive, files: readonly File[]): Promise<number> {
+    await this.refresh();
     const logbook = this.view?.logbook;
     if (!logbook || files.length === 0) return 0;
     const taken = new Set([...logbook.dives.flatMap((d) => d.pictures), ...this.media].map((p) => pictureKey(p.filename).toLowerCase()));
@@ -672,8 +706,7 @@ class Workspace {
       added.push({ filename: key, diveWhen: dive.when, type: file.type, size: file.size, addedAt: Date.now() });
       pictures.push({ offset: pictureOffset(dive, await takenAt(file)), filename: folder ? `${folder}/${key}` : key, location: null });
     }
-    const media = [...this.media, ...added];
-    await this.setMedia(media);
+    await this.updateMedia((media) => [...media, ...added]);
     void persistStorage();
     await this.editDive({ when: dive.when, changes: {}, addPictures: pictures });
     return added.length;
@@ -684,8 +717,7 @@ class Workspace {
     await this.editDive({ when: dive.when, changes: {}, removePictures: [filename] });
     const key = pictureKey(filename);
     await deleteMedia(key);
-    const media = this.media.filter((m) => m.filename !== key);
-    await this.setMedia(media);
+    await this.updateMedia((media) => media.filter((m) => m.filename !== key));
   }
 
   mediaBlob(filename: string, preview = false): Promise<Blob | null> {
@@ -715,6 +747,8 @@ class Workspace {
    */
   sync(): Promise<ChangeResult> {
     return this.queued(async () => {
+      // another tab may have uploaded or added something
+      await this.refresh();
       const source = this.source;
       if (this.github) await this.readRepoSettings();
       const result: ChangeResult = source && isRemote(source) ? await this.withCurrentSecret(() => this.syncNow()) : await this.placeLocalPictures();
@@ -727,14 +761,15 @@ class Workspace {
   }
 
   /**
-   * Forget the changes a sync uploaded. Changes made while it ran stay for the next one (an edit
-   * of the same dive replaces the uploaded one by a merged edit, which is applied again then).
+   * Forget the changes a sync uploaded. Changes made while it ran, also in another tab, stay for
+   * the next one (an edit of the same dive replaces the uploaded one by a merged edit, which is
+   * applied again then).
    */
   private async forgetSynced(synced: { pending: PendingBatch[]; edits: DiveEdit[]; siteEdits: SiteEdit[]; tripEdits: TripEdit[] }): Promise<void> {
-    await this.savePending(this.pending.filter((b) => !synced.pending.includes(b)));
-    await this.saveEdits(this.edits.filter((e) => !synced.edits.includes(e)));
-    await this.saveSiteEdits(this.siteEdits.filter((e) => !synced.siteEdits.includes(e)));
-    await this.saveTripEdits(this.tripEdits.filter((e) => !synced.tripEdits.includes(e)));
+    await this.updatePending((pending) => without(pending, synced.pending));
+    await this.updateEdits((edits) => without(edits, synced.edits));
+    await this.updateSiteEdits((edits) => without(edits, synced.siteEdits));
+    await this.updateTripEdits((edits) => without(edits, synced.tripEdits));
   }
 
   private async syncNow(): Promise<ChangeResult> {
@@ -810,6 +845,7 @@ class Workspace {
 
   /** Local mode: point the pictures into the PC folder, as a sync does for a remote logbook. */
   private async placeLocalPictures(): Promise<ChangeResult> {
+    await this.refresh();
     const folder = this.pcFolder;
     if (!folder || !this.source || !this.logbook) return { added: [], skipped: 0 };
     const logbook = this.editable();
@@ -864,8 +900,7 @@ class Workspace {
   }
 
   private async saveGitHub(config: GitHubConfig | null): Promise<void> {
-    if (config) await dbSet(GITHUB_KEY, config);
-    else await dbDelete(GITHUB_KEY);
+    await this.replace(GITHUB_KEY, config ?? undefined);
     this.github = config;
     this.notOnGitHub.clear();
   }
@@ -994,7 +1029,7 @@ class Workspace {
   private async markOnGitHub(filenames: readonly string[], repo: string): Promise<void> {
     if (filenames.length === 0) return;
     const names = new Set(filenames);
-    await this.setMedia(this.media.map((m) => (names.has(m.filename) ? { ...m, onGitHub: repo } : m)));
+    await this.updateMedia((media) => media.map((m) => (names.has(m.filename) ? { ...m, onGitHub: repo } : m)));
   }
 
   /**
@@ -1007,8 +1042,7 @@ class Workspace {
     const small = await shrinkPicture(blob);
     if (small !== blob) {
       await storeMedia(item.filename, small);
-      const media = this.media.map((m) => (m.filename === item.filename ? { ...m, type: small.type, size: small.size } : m));
-      await this.setMedia(media);
+      await this.updateMedia((media) => media.map((m) => (m.filename === item.filename ? { ...m, type: small.type, size: small.size } : m)));
     }
     return small;
   }
@@ -1040,8 +1074,7 @@ class Workspace {
       const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: typeOfName(filename) });
       await storeMedia(filename, blob);
       const item: MediaItem = { filename, diveWhen, type: blob.type, size: blob.size, addedAt: Date.now(), onGitHub: `${config.owner}/${config.repo}` };
-      const media = [...this.media.filter((m) => m.filename !== filename), item];
-      await this.setMedia(media);
+      await this.updateMedia((media) => [...media.filter((m) => m.filename !== filename), item]);
       return true;
     } catch {
       this.notOnGitHub.add(filename);
@@ -1063,6 +1096,7 @@ class Workspace {
    * mode, otherwise as a commit on the remote.
    */
   async importDives(incoming: Logbook): Promise<ChangeResult> {
+    await this.refresh();
     const source = this.source;
     if (!source || !this.tree) throw new Error('No logbook');
     if (source.kind === 'local') {

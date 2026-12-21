@@ -25,11 +25,9 @@ interface StoredMedia {
   thumb: Blob | null;
 }
 
-const LIST_KEY = 'media';
+/** The list of MediaItem, shared by all tabs (see lib/db.ts); the images have a key each. */
+export const MEDIA_KEY = 'media';
 const key = (filename: string) => `media:${filename}`;
-
-export const loadMediaList = async (): Promise<MediaItem[]> => (await dbGet<MediaItem[]>(LIST_KEY)) ?? [];
-export const saveMediaList = (items: MediaItem[]): Promise<void> => dbSet(LIST_KEY, items);
 
 export async function storeMedia(filename: string, blob: Blob): Promise<void> {
   const stored: StoredMedia = { blob, thumb: await thumbnail(blob) };
