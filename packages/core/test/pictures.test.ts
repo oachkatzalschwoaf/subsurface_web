@@ -78,6 +78,15 @@ describe('picture names and offsets', () => {
     expect(safeFileName('...')).toBe('picture');
   });
 
+  it('uses ASCII only, as Subsurface for Windows does not find other names', () => {
+    expect(safeFileName('Attersee Nußdorf')).toBe('Attersee Nussdorf');
+    expect(safeFileName('Größe.jpg')).toBe('Groesse.jpg');
+    // decomposed, as macOS and iOS name files
+    expect(safeFileName('U\u0308bung cafe\u0301.jpg')).toBe('Uebung cafe.jpg');
+    expect(safeFileName('Île à Ørsted\u00a0🐠.png')).toBe('Ile a Orsted__.png');
+    expect(safeFileName('a\tb.jpg')).toBe('a_b.jpg');
+  });
+
   it('places a picture by its time, or at the start when it is far from the dive', () => {
     const dive = load().dives.find((d) => d.when === WHEN1)!;
     expect(pictureOffset(dive, WHEN1 + 600)).toBe(600);

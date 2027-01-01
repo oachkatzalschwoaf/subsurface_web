@@ -50,11 +50,23 @@ export function placePictures(logbook: Logbook, folder: string): Dive[] {
   return changed;
 }
 
-/** A file name without characters Windows, macOS or Linux reject, and without a path. */
+/** Letters that do not become ASCII by dropping their accent */
+const SPELLED_OUT: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', Ä: 'Ae', Ö: 'Oe', Ü: 'Ue', ß: 'ss', æ: 'ae', Æ: 'Ae', ø: 'o', Ø: 'O' };
+
+/**
+ * A file name without characters Windows, macOS or Linux reject, and without a path. ASCII only:
+ * Subsurface for Windows passes the path of a picture through the ANSI code page and then reads it
+ * as UTF-8 (qPrintable() in core/imagedownloader.cpp), so it never finds one with an umlaut in it.
+ */
 export function safeFileName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? '';
-  // eslint-disable-next-line no-control-regex
-  const cleaned = base.replace(/[<>:"|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '').trim();
+  const ascii = base
+    .normalize('NFC')
+    .replace(/[äöüÄÖÜßæÆøØ]/g, (c) => SPELLED_OUT[c]!)
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^ -~]/gu, '_');
+  const cleaned = ascii.replace(/[<>:"|?*]/g, '_').replace(/[. ]+$/, '').trim();
   return cleaned || 'picture';
 }
 

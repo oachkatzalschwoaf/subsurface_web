@@ -78,7 +78,8 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
   "manually added dive", for which Subsurface draws a stand-in profile).
   `app/pictures.ts`: picture references ("Topside/<date time site>/<name>", so Subsurface's
   "Find moved media files" matches the unpacked full export), offsets from Exif, ordering as
-  Subsurface's add_picture(). The images stay in IndexedDB (`apps/web/src/lib/media.ts`).
+  Subsurface's add_picture(). Folder and file names are ASCII (`safeFileName`): Subsurface for
+  Windows cannot open other paths. The images stay in IndexedDB (`apps/web/src/lib/media.ts`).
   `clashingPictureNames` renames a pending picture at sync when another device used its name for
   a different picture meanwhile (same dive and moment ±2 s = the same picture, kept once).
   `pictureKey` = the reference from "Topside/" on: the key in IndexedDB and the path on GitHub.
@@ -92,7 +93,8 @@ With a lower-case one every suite fails with "Cannot read properties of undefine
 - `sync/sync.ts` — isomorphic-git on objects only (no checkout). `fetchLogbook` clones the branch
   tip only (`depth: 1`; the whole history if the server cannot) and reads the tree;
   `inspect()` (`subsurface/inspect.ts`) refuses writing (returns `problems`) unless the tree
-  round-trips exactly; `SyncError` is in `sync/errors.ts`, so neither needs isomorphic-git;
+  round-trips exactly (a missing empty directory is fine: Subsurface's merge of two states drops
+  `02-Filterpresets/`); `SyncError` is in `sync/errors.ts`, so neither needs isomorphic-git;
   `pushLogbook` commits on top of the fetched commit and never force-pushes (a moved remote is a
   `conflict`). `withHeadSymref` works around the Subsurface cloud advertising no `HEAD`, which
   isomorphic-git otherwise rejects. `initRemote` fills an empty branch. `memory-fs.ts` is the
