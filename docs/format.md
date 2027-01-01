@@ -13,7 +13,7 @@ merges when the remote moved on.
 ```
 00-Subsurface                     settings
 01-Divesites/Site-<uuid hex8>     one file per dive site
-02-Filterpresets/Preset-<nnn>     saved filters (may be an empty directory)
+02-Filterpresets/Preset-<nnn>     saved filters (may be an empty directory, missing after a merge)
 <yyyy>/<mm>/<dd>-<Trip>/00-Trip   trip, in the year and month of its first dive
 <yyyy>/<mm>/<dd>-<Trip>/<dive>/   dives of the trip
 <yyyy>/<mm>/<dive>/               dives outside any trip

@@ -206,10 +206,32 @@ describe('sync with a git server', () => {
     expect(server.git('rev-parse', BRANCH).trim()).toBe(before);
   });
 
+  it('writes on top of a merge by Subsurface, which drops the empty 02-Filterpresets', async () => {
+    const files = Object.fromEntries([...flattenTree(treeFromObject(sampleRepo))].filter(([path]) => !path.startsWith('02-Filterpresets')));
+    const merged = await startGitServer({ branch: BRANCH, files, username: BRANCH, password: 'secret' });
+    try {
+      const e = env();
+      const at = { ...remote(), url: merged.url };
+      const snapshot = await fetchLogbook(e, at);
+      expect(snapshot.tree.has('02-Filterpresets')).toBe(false);
+      expect(snapshot.problems).toEqual([]);
+      snapshot.logbook.dives[0]!.notes = 'after the merge';
+      const commit = await pushLogbook(e, at, snapshot, snapshot.logbook, info);
+      // and the directory is back, as Subsurface writes it
+      expect(merged.git('ls-tree', '--name-only', commit)).toContain('02-Filterpresets');
+      expect((await fetchLogbook(env(), at)).problems).toEqual([]);
+    } finally {
+      await merged.close();
+    }
+  });
+
   it('flags unknown content as not writable', () => {
     const tree = treeFromObject(sampleRepo);
     tree.set('03-Future', 'something new\n');
     expect(inspect(tree).problems).toEqual(['03-Future: unexpected entry']);
+    // an empty directory Topside would not write back counts too
+    const empty = treeFromObject({ ...sampleRepo, '2026': { ...(sampleRepo['2026'] as object), '11': {} } });
+    expect(inspect(empty).problems).toEqual(['2026/11/: cannot be reproduced exactly']);
   });
 });
 
